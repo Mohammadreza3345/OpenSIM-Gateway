@@ -1,0 +1,93 @@
+name: Bug report
+description: Something behaves incorrectly, crashes, or contradicts the documentation.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not include real phone numbers, message bodies, API keys or webhook
+        secrets.** Redact them first. Security vulnerabilities go through
+        SECURITY.md, not this form.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: The actual behaviour, including the response body and status code.
+      placeholder: |
+        POST /api/v1/sms/send returned 500 ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: And why — link the doc or spec line if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Fresh install, complete onboarding
+        2. Start server in LAN mode
+        3. curl -X POST .../sms/send with ...
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: App version
+      description: From GET /api/v1/device/version or Settings.
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and Android version
+      placeholder: Pixel 6, Android 14
+    validations:
+      required: true
+  - type: dropdown
+    id: sims
+    attributes:
+      label: SIM configuration
+      options:
+        - Single SIM
+        - Dual SIM
+        - No SIM inserted
+        - eSIM only
+    validations:
+      required: true
+  - type: dropdown
+    id: sms-role
+    attributes:
+      label: Is the app the default SMS app?
+      options:
+        - "Yes"
+        - "No"
+    validations:
+      required: true
+  - type: textarea
+    id: capabilities
+    attributes:
+      label: Output of GET /api/v1/device/capabilities
+      description: Paste the JSON. This answers most "why is X unavailable" questions.
+      render: json
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logcat (redacted)
+      render: shell
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I read BUILD_STATUS.md and CAPABILITIES.md
+          required: true
+        - label: I removed credentials, phone numbers and message bodies
+          required: true
+        - label: I searched existing issues
+          required: true

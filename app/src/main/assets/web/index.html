@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <title>OpenSIM Gateway</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="mark" aria-hidden="true"></span>
+      <span>OpenSIM Gateway</span>
+    </div>
+    <nav id="nav" hidden>
+      <button data-view="dashboard" class="active">Dashboard</button>
+      <button data-view="messages">Messages</button>
+      <button data-view="keys">API keys</button>
+      <button data-view="about">About</button>
+      <button id="logout" class="ghost">Sign out</button>
+    </nav>
+  </header>
+
+  <main id="app">
+    <section id="login-view" class="card narrow">
+      <h1>Sign in</h1>
+      <p class="muted">This panel talks only to the gateway on this device. Nothing is loaded from a CDN.</p>
+      <form id="login-form">
+        <label for="password">Administrator password</label>
+        <input id="password" type="password" autocomplete="current-password" required />
+        <button type="submit">Sign in</button>
+        <p id="login-error" class="error" role="alert"></p>
+      </form>
+    </section>
+
+    <section id="dashboard-view" hidden>
+      <h1>Dashboard</h1>
+      <div class="grid" id="stat-grid"></div>
+      <div class="card">
+        <h2>Server</h2>
+        <dl id="server-info"></dl>
+        <p class="muted small">
+          The gateway binds to loopback by default. Enable local network access in the Android app if you need it.
+        </p>
+      </div>
+    </section>
+
+    <section id="messages-view" hidden>
+      <h1>Messages</h1>
+      <div class="card">
+        <h2>Send SMS</h2>
+        <form id="send-form">
+          <label for="to">Recipient</label>
+          <input id="to" type="tel" placeholder="+15551234567" required />
+          <label for="message">Message</label>
+          <textarea id="message" rows="3" required maxlength="2000"></textarea>
+          <button type="submit">Queue message</button>
+          <p id="send-result" class="muted small" role="status"></p>
+        </form>
+      </div>
+      <div class="card">
+        <h2>Queue and recent messages</h2>
+        <div id="queue-line" class="muted small"></div>
+        <table>
+          <thead>
+            <tr><th>To</th><th>Status</th><th>Segments</th><th>Created</th></tr>
+          </thead>
+          <tbody id="message-rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="keys-view" hidden>
+      <h1>API keys</h1>
+      <div class="card">
+        <h2>Create a key</h2>
+        <form id="key-form">
+          <label for="key-name">Name</label>
+          <input id="key-name" required maxlength="80" />
+          <fieldset>
+            <legend>Scopes</legend>
+            <label><input type="checkbox" name="scope" value="device:read" checked /> device:read</label>
+            <label><input type="checkbox" name="scope" value="sms:read" checked /> sms:read</label>
+            <label><input type="checkbox" name="scope" value="sms:send" checked /> sms:send</label>
+            <label><input type="checkbox" name="scope" value="sms:manage" /> sms:manage</label>
+            <label><input type="checkbox" name="scope" value="calls:read" /> calls:read</label>
+            <label><input type="checkbox" name="scope" value="contacts:read" /> contacts:read</label>
+            <label><input type="checkbox" name="scope" value="webhooks:manage" /> webhooks:manage</label>
+          </fieldset>
+          <button type="submit">Create key</button>
+        </form>
+        <pre id="key-secret" class="secret" hidden></pre>
+        <table>
+          <thead>
+            <tr><th>Name</th><th>Scopes</th><th>State</th><th></th></tr>
+          </thead>
+          <tbody id="key-rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="about-view" hidden>
+      <h1>About</h1>
+      <div class="card">
+        <p>OpenSIM Gateway is free software licensed under the GNU GPL v3.</p>
+        <p class="muted small">
+          The panel is served from the APK by the embedded server. There is no analytics, no external font,
+          no third-party script and no cloud dependency.
+        </p>
+        <p class="muted small">API documentation: <code>docs/API.md</code> and <code>openapi/openapi.yaml</code> in the repository.</p>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

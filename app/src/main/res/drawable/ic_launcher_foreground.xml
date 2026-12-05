@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- SIM card outline -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M36,30 L64,30 L74,40 L74,78 A4,4 0 0,1 70,82 L36,82 A4,4 0 0,1 32,78 L32,34 A4,4 0 0,1 36,30 Z" />
+    <path
+        android:fillColor="#1B6CA8"
+        android:pathData="M42,48 L52,48 L52,58 L42,58 Z M58,48 L68,48 L68,58 L58,58 Z M42,62 L52,62 L52,72 L42,72 Z M58,62 L68,62 L68,72 L58,72 Z" />
+</vector>

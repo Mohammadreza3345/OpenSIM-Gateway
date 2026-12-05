@@ -1,2 +1,37 @@
+# Freebuff / OS noise
 .freebuff/
 .DS_Store
+
+# Gradle
+.gradle/
+build/
+captures/
+.gradle-cache/
+
+# Local SDK path (machine specific)
+local.properties
+
+# IDE
+.idea/
+*.iml
+.kotlin/
+
+# Signing material — never commit
+*.jks
+*.keystore
+keystore.properties
+signing/
+
+# Build outputs
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Node (relay / SDK tooling)
+node_modules/
+dist/
+
+# Local env files
+.env
+.env.*

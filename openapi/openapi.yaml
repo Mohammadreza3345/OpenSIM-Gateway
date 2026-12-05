@@ -1,0 +1,794 @@
+openapi: 3.0.3
+info:
+  title: OpenSIM Gateway API
+  version: "1.0.0"
+  description: |
+    Self-hosted SMS gateway running on an Android phone with physical SIM cards.
+
+    All responses use an envelope: `{ "success": true, "data": ... }` on success
+    and `{ "success": false, "error": { "code": ..., "message": ... } }` on
+    failure.
+
+    `202 Accepted` on a send means the gateway queued the message. It does not
+    mean the SMS was transmitted. `SEND_OUTCOME_UNKNOWN` is never retried
+    automatically, because a retry may duplicate a message.
+  license:
+    name: GPL-3.0-or-later
+    url: https://www.gnu.org/licenses/gpl-3.0.html
+servers:
+  - url: http://127.0.0.1:8443/api/v1
+    description: Loopback (default)
+  - url: http://{host}:{port}/api/v1
+    description: Local network, only when the owner enables it
+    variables:
+      host:
+        default: 192.168.1.50
+      port:
+        default: "8443"
+security:
+  - bearerAuth: []
+tags:
+  - name: health
+  - name: device
+  - name: auth
+  - name: sms
+  - name: calls
+  - name: recordings
+  - name: events
+  - name: settings
+  - name: admin
+
+paths:
+  /health:
+    get:
+      tags: [health]
+      summary: Liveness and uptime
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthEnvelope"
+
+  /device/status:
+    get:
+      tags: [device]
+      summary: Overall device and gateway status
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /device/capabilities:
+    get:
+      tags: [device]
+      summary: Honest capability matrix
+      description: |
+        Each capability reports `supported`, `permission_required`,
+        `role_required`, `not_implemented` or `capability_unsupported`. This is
+        the authoritative answer to "does this phone support X".
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /device/sims:
+    get:
+      tags: [device]
+      summary: List active SIM subscriptions
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /device/network:
+    get:
+      tags: [device]
+      summary: Network type and connectivity
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+
+  /device/storage:
+    get:
+      tags: [device]
+      summary: Free, total and recording storage bytes
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+
+  /device/version:
+    get:
+      tags: [device]
+      summary: App, Android and model identifiers
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Administrator login (sets a session cookie)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string, format: password }
+      responses:
+        "200":
+          description: Session created
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+              description: osg_session=...; HttpOnly; SameSite=Strict; Path=/
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      expires_at: { type: integer, format: int64 }
+                      csrf_token: { type: string }
+        "409":
+          description: No administrator exists yet
+        "429":
+          description: Login locked after repeated failures
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      summary: Destroy the current session (session only)
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /auth/session:
+    get:
+      tags: [auth]
+      summary: Current session details and CSRF token (session only)
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /sms/send:
+    post:
+      tags: [sms]
+      summary: Queue a single SMS
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SendSmsRequest" }
+      responses:
+        "202":
+          description: Queued (not sent)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueuedEnvelope" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /sms/bulk:
+    post:
+      tags: [sms]
+      summary: Queue up to 100 messages
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [messages]
+              properties:
+                messages:
+                  type: array
+                  maxItems: 100
+                  items: { $ref: "#/components/schemas/SendSmsRequest" }
+      responses:
+        "202": { $ref: "#/components/responses/DataObject" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /sms/schedule:
+    post:
+      tags: [sms]
+      summary: Queue an SMS for a future time
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/SendSmsRequest"
+                - type: object
+                  required: [scheduled_at]
+                  properties:
+                    scheduled_at: { type: integer, format: int64, description: Epoch millis, must be in the future }
+      responses:
+        "202": { $ref: "#/components/responses/DataObject" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /sms/inbox:
+    get:
+      tags: [sms]
+      summary: Received messages from the platform provider
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200": { $ref: "#/components/responses/ListObject" }
+        "403":
+          description: READ_SMS permission not granted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  /sms/sent:
+    get:
+      tags: [sms]
+      summary: Sent messages
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200": { $ref: "#/components/responses/ListObject" }
+
+  /sms/failed:
+    get:
+      tags: [sms]
+      summary: Definitively failed messages
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200": { $ref: "#/components/responses/ListObject" }
+
+  /sms/scheduled:
+    get:
+      tags: [sms]
+      summary: Messages waiting for their scheduled time
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200": { $ref: "#/components/responses/ListObject" }
+
+  /sms/conversations:
+    get:
+      tags: [sms]
+      summary: Conversation summaries
+      responses:
+        "200": { $ref: "#/components/responses/ListObject" }
+
+  /sms/messages/{id}:
+    get:
+      tags: [sms]
+      summary: One message by id
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [sms]
+      summary: Delete a stored message
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /sms/messages/{id}/retry:
+    post:
+      tags: [sms]
+      summary: Re-send a definitively failed message
+      description: Only `FAILED` messages can be retried. `SEND_OUTCOME_UNKNOWN` is refused.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /sms/messages/{id}/cancel:
+    post:
+      tags: [sms]
+      summary: Cancel a queued or scheduled message
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /sms/queue:
+    get:
+      tags: [sms]
+      summary: Queue depth and paused state
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+
+  /sms/queue/pause:
+    post:
+      tags: [sms]
+      summary: Pause dequeueing
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+
+  /sms/queue/resume:
+    post:
+      tags: [sms]
+      summary: Resume dequeueing
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+
+  /calls/dial:
+    post:
+      tags: [calls]
+      summary: Place a cellular call
+      description: Emergency numbers are rejected. The call is placed by the platform dialer.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to]
+              properties:
+                to: { type: string }
+                sim:
+                  type: object
+                  properties:
+                    slot: { type: integer }
+                    subscription_id: { type: integer }
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /calls/active:
+    get:
+      tags: [calls]
+      summary: Active call, if any
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+
+  /calls/history:
+    get:
+      tags: [calls]
+      summary: Call history
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200": { $ref: "#/components/responses/ListObject" }
+
+  /calls/missed:
+    get:
+      tags: [calls]
+      summary: Missed calls
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200": { $ref: "#/components/responses/ListObject" }
+
+  /calls/{id}:
+    get:
+      tags: [calls]
+      summary: One call record
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /calls/{id}/answer:
+    post:
+      tags: [calls]
+      summary: Answer a ringing call
+      description: Requires a registered InCallService; returns 501 in this build.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+
+  /calls/{id}/reject:
+    post:
+      tags: [calls]
+      summary: Reject a ringing call
+      description: Requires a registered InCallService; returns 501 in this build.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+
+  /calls/{id}/hangup:
+    post:
+      tags: [calls]
+      summary: Hang up
+      description: Requires a registered InCallService; returns 501 in this build.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+
+  /calls/{id}/hold:
+    post:
+      tags: [calls]
+      summary: Hold
+      description: Requires a registered InCallService; returns 501 in this build.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+
+  /calls/{id}/resume:
+    post:
+      tags: [calls]
+      summary: Resume a held call
+      description: Requires a registered InCallService; returns 501 in this build.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+
+  /calls/{id}/dtmf:
+    post:
+      tags: [calls]
+      summary: Send DTMF tones
+      description: Requires a registered InCallService; returns 501 in this build.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                digits: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+
+  /calls/{id}/notes:
+    post:
+      tags: [calls]
+      summary: Attach a note to a call
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+
+  /recordings:
+    get:
+      tags: [recordings]
+      summary: List stored recording files
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200": { $ref: "#/components/responses/ListObject" }
+
+  /recordings/{id}:
+    get:
+      tags: [recordings]
+      summary: Recording metadata
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [recordings]
+      summary: Delete a recording
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+
+  /recordings/{id}/download:
+    get:
+      tags: [recordings]
+      summary: Download the audio file
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Audio stream
+          content:
+            audio/*:
+              schema: { type: string, format: binary }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /events:
+    get:
+      tags: [events]
+      summary: WebSocket event stream
+      description: |
+        Upgrade to WebSocket. Authenticate with the same Bearer key or session
+        cookie. Frames are JSON events (`message.sent`, `call.ringing`, …).
+        Clients may only subscribe; a `{"type":"ping"}` message gets a pong.
+      responses:
+        "101": { description: Switching protocols }
+
+  /settings:
+    get:
+      tags: [settings]
+      summary: Read gateway settings
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+    patch:
+      tags: [settings]
+      summary: Update gateway settings
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /audit:
+    get:
+      tags: [admin]
+      summary: Audit log
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200": { $ref: "#/components/responses/ListObject" }
+
+  /api-keys:
+    get:
+      tags: [admin]
+      summary: List API keys (digests only, never plaintext)
+      responses:
+        "200": { $ref: "#/components/responses/ListObject" }
+    post:
+      tags: [admin]
+      summary: Create an API key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, scopes]
+              properties:
+                name: { type: string }
+                scopes:
+                  type: array
+                  items: { $ref: "#/components/schemas/Scope" }
+                expires_at: { type: integer, format: int64, nullable: true }
+      responses:
+        "201":
+          description: Created — the plaintext key is returned exactly once
+          content:
+            application/json:
+              schema: { $ref: "#/components/responses/DataObject" }
+
+  /api-keys/{id}:
+    delete:
+      tags: [admin]
+      summary: Revoke an API key
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+
+  /admin/password:
+    post:
+      tags: [admin]
+      summary: Change the administrator password (session only)
+      description: Invalidates every existing session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              properties:
+                current_password: { type: string, format: password }
+                new_password: { type: string, format: password, minLength: 10 }
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: osg_<prefix>_<secret>
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: osg_session
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    Offset:
+      name: offset
+      in: query
+      schema: { type: integer, minimum: 0, default: 0 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      description: Replaying the same key returns the original job instead of sending twice.
+      schema: { type: string }
+
+  schemas:
+    Scope:
+      type: string
+      enum:
+        - device:read
+        - sms:read
+        - sms:send
+        - sms:manage
+        - calls:read
+        - calls:control
+        - contacts:read
+        - contacts:write
+        - recordings:read
+        - recordings:manage
+        - automations:manage
+        - webhooks:manage
+        - settings:manage
+        - admin
+    MessageStatus:
+      type: string
+      description: |
+        QUEUED, SCHEDULED and SENDING mean "not transmitted yet". SENT means the
+        platform accepted it. DELIVERED means a report arrived.
+        SEND_OUTCOME_UNKNOWN is never retried automatically.
+      enum:
+        - QUEUED
+        - SCHEDULED
+        - SENDING
+        - SENT
+        - DELIVERED
+        - FAILED
+        - CANCELLED
+        - DELIVERY_UNKNOWN
+        - SEND_OUTCOME_UNKNOWN
+    SendSmsRequest:
+      type: object
+      required: [to, message]
+      properties:
+        to: { type: string, example: "+15551234567" }
+        message: { type: string }
+        reference: { type: string, description: Opaque value echoed in events }
+        sim:
+          type: object
+          properties:
+            slot: { type: integer }
+            subscription_id: { type: integer }
+    Error:
+      type: object
+      properties:
+        code: { type: string, example: validation_error }
+        message: { type: string }
+        details:
+          type: object
+          additionalProperties: { type: string }
+    ErrorEnvelope:
+      type: object
+      properties:
+        success: { type: boolean, example: false }
+        error: { $ref: "#/components/schemas/Error" }
+    DataEnvelope:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        data: { type: object, additionalProperties: true }
+        meta: { type: object, additionalProperties: true }
+    ListEnvelope:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        data:
+          type: array
+          items: { type: object }
+        meta:
+          type: object
+          properties:
+            limit: { type: integer }
+            offset: { type: integer }
+            total: { type: integer }
+            has_more: { type: boolean }
+    HealthEnvelope:
+      type: object
+      properties:
+        success: { type: boolean }
+        data:
+          type: object
+          properties:
+            status: { type: string, example: ok }
+            uptime_seconds: { type: integer, format: int64 }
+            version: { type: string }
+    QueuedEnvelope:
+      type: object
+      properties:
+        success: { type: boolean }
+        data:
+          type: object
+          properties:
+            id: { type: string }
+            status: { $ref: "#/components/schemas/MessageStatus" }
+            segments: { type: integer, minimum: 1 }
+
+  responses:
+    DataObject:
+      description: Success
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/DataEnvelope" }
+    ListObject:
+      description: Success
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ListEnvelope" }
+    BadRequest:
+      description: Validation error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    Unauthorized:
+      description: Missing or invalid credentials
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    Forbidden:
+      description: Authenticated but missing scope or permission
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    Conflict:
+      description: Conflict
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    RateLimited:
+      description: Too many requests
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    NotImplemented:
+      description: This capability is not implemented in this build
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    Unavailable:
+      description: Capability unavailable (permission or platform missing)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }

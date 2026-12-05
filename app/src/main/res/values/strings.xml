@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OpenSIM Gateway</string>
+    <string name="app_tagline">Your phone, your communication server.</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_messages">Messages</string>
+    <string name="nav_phone">Phone</string>
+    <string name="nav_gateway">Gateway</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_welcome_title">Welcome to OpenSIM Gateway</string>
+    <string name="onboarding_welcome_body">Turn this phone into a self-hosted SMS and call gateway. Everything stays on your device unless you decide otherwise.</string>
+    <string name="onboarding_mode_title">How should it run?</string>
+    <string name="onboarding_permissions_title">Permissions</string>
+    <string name="onboarding_roles_title">Default apps</string>
+    <string name="onboarding_security_title">Create the administrator password</string>
+    <string name="onboarding_done_title">Ready</string>
+    <string name="action_continue">Continue</string>
+    <string name="action_back">Back</string>
+    <string name="action_finish">Finish setup</string>
+    <string name="action_grant">Grant</string>
+    <string name="action_set_default">Set as default</string>
+
+    <!-- Home -->
+    <string name="home_server_stopped">Gateway server stopped</string>
+    <string name="home_server_running">Gateway server running</string>
+    <string name="home_queue">Queued messages</string>
+    <string name="home_sims">SIM cards</string>
+    <string name="home_default_sms">Default SMS app</string>
+    <string name="home_default_dialer">Default dialer</string>
+    <string name="state_yes">Yes</string>
+    <string name="state_no">No</string>
+
+    <!-- Messages -->
+    <string name="messages_empty">No conversations yet</string>
+    <string name="messages_new">New message</string>
+    <string name="messages_to">Recipient</string>
+    <string name="messages_body">Message</string>
+    <string name="action_send">Send</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+    <string name="messages_segments">%1$d characters · %2$d SMS part(s)</string>
+
+    <!-- Phone -->
+    <string name="phone_dial">Dial</string>
+    <string name="phone_number">Number</string>
+    <string name="phone_history">Recent calls</string>
+    <string name="phone_missed">Missed calls</string>
+
+    <!-- Gateway -->
+    <string name="gateway_start">Start server</string>
+    <string name="gateway_stop">Stop server</string>
+    <string name="gateway_url">Local address</string>
+    <string name="gateway_local_network">Allow access from the local network</string>
+    <string name="gateway_keys">API keys</string>
+    <string name="gateway_create_key">Create API key</string>
+    <string name="gateway_key_once">Copy this key now. It will not be shown again.</string>
+    <string name="gateway_events">Live events</string>
+
+    <!-- Settings -->
+    <string name="settings_language">Language</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_password">Administrator password</string>
+    <string name="settings_capabilities">Device capabilities</string>
+    <string name="settings_about">About</string>
+
+    <!-- Notifications -->
+    <string name="channel_gateway">Gateway service</string>
+    <string name="channel_messages">Incoming messages</string>
+    <string name="channel_failures">Failed messages</string>
+    <string name="notification_service_title">OpenSIM Gateway is running</string>
+    <string name="notification_service_text">Local server: %1$s</string>
+
+    <!-- Errors / capabilities -->
+    <string name="error_not_supported">Not supported on this device</string>
+    <string name="capability_recording">Cellular call recording is not provided by public Android APIs on this device.</string>
+    <string name="capability_sip">SIP calling is not bundled yet; the module reports the limitation honestly.</string>
+</resources>

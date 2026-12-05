@@ -1,0 +1,58 @@
+name: Feature request
+description: Propose a capability, endpoint or workflow.
+title: "[feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Requests that require faking a capability, hidden APIs or root will be
+        declined. See CAPABILITIES.md and ROADMAP.md first.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The workflow you are trying to support
+      description: Describe the real task, not the implementation you have in mind.
+      placeholder: |
+        I run a small repair shop. When a customer's device is ready I want to
+        send them an SMS from my ticketing system ...
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like the gateway to do
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - SMS
+        - Calls
+        - API / endpoints
+        - Webhooks / events
+        - Web panel
+        - Android app UI
+        - Security
+        - Documentation
+        - Build / CI
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+      description: Including doing it outside the gateway.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: This does not require root, hidden APIs or bypassing a permission
+          required: true
+        - label: I checked that CAPABILITIES.md does not already mark it unsupported
+          required: true
+        - label: I searched existing issues and ROADMAP.md
+          required: true

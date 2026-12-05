@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/Mohammadreza3345/OpenSIM-Gateway/blob/main/SECURITY.md
+    about: Report security issues privately. Never open a public issue for them.
+  - name: Setup help and questions
+    url: https://github.com/Mohammadreza3345/OpenSIM-Gateway/discussions
+    about: Ask usage questions here instead of opening a bug.
+  - name: What works and what does not
+    url: https://github.com/Mohammadreza3345/OpenSIM-Gateway/blob/main/CAPABILITIES.md
+    about: Read this before reporting that a feature is missing.

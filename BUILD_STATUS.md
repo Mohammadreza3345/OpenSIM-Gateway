@@ -1,79 +1,106 @@
 # Build status
 
-**Last verified:** 2026-12-05, on macOS (Apple Silicon), against commit on `main`.
+**Last verified:** 2026-12-05, macOS (Apple Silicon), on the working tree that
+includes the gateway hardening and the integration test suite.
 
-This file records what was actually executed for this tree. It deliberately does
-not claim anything that was not run.
+This file records what was actually executed. Nothing is claimed here that was
+not run. Details and failure analysis: [`TEST_REPORT.md`](TEST_REPORT.md).
 
 ## Verified in this workspace
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Debug APK builds | `gradle :app:assembleDebug` | **PASS** — `app/build/outputs/apk/debug/app-debug.apk` (57 MB) |
-| Unit tests | `gradle testDebugUnitTest` | **PASS** — 29 tests, 6 suites, 0 failures |
-| Kotlin compilation, all modules | part of the build above | **PASS**, 0 warnings-as-errors failures |
+| Unit + integration tests | `gradle testDebugUnitTest` | **PASS** — 103 tests, 10 suites, 0 failures |
+| Lint | `gradle :app:lintDebug` | **PASS** — 0 errors, 72 warnings |
+| Debug APK | `gradle :app:assembleDebug` | **PASS** — `app-debug.apk`, 60,310,424 B (57.5 MiB) |
+| Release APK (unsigned) | `gradle :app:assembleRelease` | **PASS** — `app-release-unsigned.apk`, 2,808,951 B (2.68 MiB) |
+| SDK syntax | `python3 -m py_compile`, `bun build` | **PASS** — Python, JS client and n8n node parse |
+| OpenAPI document | `ruby -ryaml YAML.load_file` | **PASS** — 65 paths, valid YAML |
 
-Test suites actually executed:
+The release build confirms R8 and resource shrinking work: 57.5 MiB unminified
+→ 2.68 MiB minified.
 
-| Suite | Tests |
-| --- | --- |
-| `core:security` PasswordHasherTest | 4 |
-| `core:models` MessageStatusTest | 5 |
-| `gateway` RouterTest | 8 |
-| `gateway` RateLimitAndThrottleTest | 3 |
-| `gateway` WebhookUrlValidatorTest | 6 |
-| `gateway` ApiKeyParsingTest | 3 |
+### Test suites actually executed
+
+| Suite | Module | Tests |
+| --- | --- | --- |
+| `EmbeddedServerTest` | gateway | 18 |
+| `PolicyTest` | gateway | 29 |
+| `MessageQueueTest` | gateway | 15 |
+| `WebhookTest` | gateway | 12 |
+| `RouterTest` | gateway | 8 |
+| `WebhookUrlValidatorTest` | gateway | 6 |
+| `RateLimitAndThrottleTest` | gateway | 3 |
+| `ApiKeyParsingTest` | gateway | 3 |
+| `MessageStatusTest` | core:models | 5 |
+| `PasswordHasherTest` | core:security | 4 |
+
+`EmbeddedServerTest` and `WebhookTest` talk to **real sockets** on
+`127.0.0.1` — a NanoHTTPD server under test and a raw HTTP receiver,
+respectively — so routing, authentication middleware, origin guards, the body
+limit, the WebSocket handshake, webhook signatures and retry backoff are
+exercised on the production code path, not against mocks of it.
+
+## Bugs this round found and fixed
+
+| Where | Bug | How it was found |
+| --- | --- | --- |
+| `MessageQueueService` | `cancel()`/`retry()` resolved the job by message id instead of `job.messageId`, so `POST /sms/messages/{id}/cancel` always returned 404 | `MessageQueueTest` |
+| `AndroidPorts.kt` | `callCapablePhoneAccounts` read without a `READ_PHONE_STATE` check | `lintDebug` (`MissingPermission`) |
+| `OpenAPIRouteGuard` (server) | CORS allowed `*`/`null`; no `Host`/`Origin` check | security review; now `HttpGuard` + tests |
+| WebSocket | broadcasts did not filter by scope | security review; now `requiredScopeFor` + test |
+| `PATCH /settings` | any key was writable | security review; now `SettingsPolicy` + test |
 
 ## Not verified
 
-Be clear-eyed about these:
-
-- **No physical device was available.** The APK was never installed, so nothing
-  here is device-tested: no SMS was sent, no SIM was enumerated, no incoming SMS
-  was received, no foreground service survived a real backgrounding, and the web
-  panel was never loaded from a phone's browser.
-- **No instrumented (androidTest) run.** No emulator was used either.
-- **`lintDebug` was not run** in this session.
-- **No release build.** `assembleRelease` needs your signing key; the release
-  path (minify + shrink) is configured but unverified.
-- **The Gradle wrapper was not exercised.** It failed to download the
-  distribution during this session because the network timed out; the build used
-  a local Gradle 8.11.1 install instead. CI uses the wrapper.
-- **Only loopback networking was reasoned about, not exercised.** The embedded
-  server, WebSocket upgrade and webhook delivery have no runtime test against a
-  live socket yet; their pure logic (routing, scopes, rate limits, URL
-  validation, key parsing) is unit-tested.
+- **No physical device and no emulator.** The APKs were never installed. No real
+  SMS, call, `InCallService` interaction, incoming-call notification, foreground
+  service survival, Keystore operation or browser session on a phone has been
+  observed. `REAL_DEVICE_TEST_PLAN.md` is the script that closes this.
+- **No instrumented (`androidTest`) run.** The Room-generated SQL is not executed
+  by these tests; DAO *interfaces* are exercised through in-memory
+  implementations. `MIGRATION_1_2` compiles and schema v2 is exported, but the
+  migration has not run against a v1 database.
+- **No load or soak test.** Concurrency is 20 requests, not a throughput number.
+- **The Gradle wrapper was not exercised.** It could not download its
+  distribution in this environment; a local Gradle 8.11.1 install was used. CI
+  uses the wrapper.
+- **Node on this machine is broken** (a Homebrew `simdjson` dylib is missing), so
+  the JavaScript SDK and the n8n node were syntax-checked with Bun 1.4.2, not
+  executed. PHP is not installed, so `php -l` could not run on the PHP SDK.
 
 ## Toolchain used
 
 | Tool | Version |
 | --- | --- |
 | JDK | 17 (Homebrew `openjdk@17`) |
-| Gradle | 8.11.1 |
+| Gradle | 8.11.1 (local install) |
 | Android Gradle Plugin | 8.7.3 |
 | Kotlin | 2.0.21 |
 | KSP | 2.0.21-1.0.28 |
 | compileSdk / targetSdk | 35 |
 | minSdk | 29 |
 | Build tools | 35.0.0 |
+| Bun (JS syntax check only) | 1.4.2 |
 
 ## How to reproduce
 
 ```bash
-# JDK 17 required
 export JAVA_HOME=/path/to/jdk-17
 echo "sdk.dir=$HOME/Android/sdk" > local.properties
 
-./gradlew :app:assembleDebug
 ./gradlew testDebugUnitTest
+./gradlew :app:lintDebug
+./gradlew :app:assembleDebug :app:assembleRelease
 ```
 
 If the wrapper cannot reach `services.gradle.org`, install Gradle 8.11.1 locally
-and run `gradle :app:assembleDebug` — the build files do not depend on the
+and run the same tasks with `gradle` — the build files do not depend on the
 wrapper.
 
 ## Known gaps that are features, not bugs
 
-`CAPABILITIES.md` is the authoritative list. In short: InCallService controls,
-MMS, cellular call recording, SIP and the GSM↔SIP bridge are not implemented.
-The app and the API report them as unsupported rather than faking success.
+`CAPABILITIES.md` and `FEATURE_MATRIX.md` are authoritative. In short: MMS, RCS,
+two-sided call recording, SIP/VoIP media and the GSM↔SIP bridge are absent or
+reported unsupported, and the API answers `capability_unsupported` / 501 rather
+than faking success.

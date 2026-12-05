@@ -7,6 +7,7 @@ import com.opensim.gateway.core.common.ApiResult
 import com.opensim.gateway.core.common.Ids
 import com.opensim.gateway.core.common.Redactor
 import com.opensim.gateway.core.database.AuditEntity
+import com.opensim.gateway.core.database.CallEntity
 import com.opensim.gateway.core.database.ConversationEntity
 import com.opensim.gateway.core.database.EventEntity
 import com.opensim.gateway.core.database.MessageEntity
@@ -20,6 +21,9 @@ import com.opensim.gateway.core.security.AuthenticatedPrincipal
 import com.opensim.gateway.core.security.KeystoreSecretStore
 import com.opensim.gateway.gateway.ApiServices
 import com.opensim.gateway.gateway.AuthService
+import com.opensim.gateway.gateway.AutomationEngine
+import com.opensim.gateway.gateway.AutomationSender
+import com.opensim.gateway.gateway.BackupService
 import com.opensim.gateway.gateway.EmbeddedGatewayServer
 import com.opensim.gateway.gateway.EventHub
 import com.opensim.gateway.gateway.HttpMethod
@@ -38,6 +42,10 @@ import com.opensim.gateway.telephony.RoleHelper
 import com.opensim.gateway.telephony.SimManager
 import com.opensim.gateway.telephony.SmsReader
 import com.opensim.gateway.telephony.SmsSender
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -76,6 +84,31 @@ class AppContainer(private val context: Context) {
         clock = clock,
     )
 
+    /** Background work owned by the container (call history, automation). */
+    private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    val automation = AutomationEngine(
+        gatewayDao = database.gateway(),
+        templates = database.templates(),
+        sender = object : AutomationSender {
+            override suspend fun send(to: String, body: String, subscriptionId: Int?): ApiResult<Unit> =
+                when (val result = queue.enqueue(to, body, subscriptionId, null, null)) {
+                    is ApiResult.Success -> ApiResult.Success(Unit)
+                    is ApiResult.Failure -> result
+                }
+        },
+        events = events,
+        clock = clock,
+        settings = { key -> database.settings().get(key) },
+    )
+
+    val backup = BackupService(
+        settings = database.settings(),
+        templates = database.templates(),
+        gateway = database.gateway(),
+        clock = clock,
+    )
+
     val deviceInfo = AndroidDeviceInfo(context, simManager, roleHelper)
     val calls = AndroidCalls(context, roleHelper)
     val contacts = AndroidContacts(context)
@@ -103,10 +136,80 @@ class AppContainer(private val context: Context) {
         clock = clock,
         secrets = secrets,
         database = database,
+        automation = automation,
+        backup = backup,
         serverInfo = { runtimeInfo() },
     )
 
-    val router: Router = buildApiRouter(services) { request -> authenticate(request) }
+    init {
+        // Call history and live call events come from the InCallService registry,
+        // so they are real only while the app holds the dialer role.
+        com.opensim.gateway.app.telephony.CallRegistry.listener = { signal ->
+            backgroundScope.launch { recordCall(signal) }
+        }
+    }
+
+    private suspend fun recordCall(signal: com.opensim.gateway.app.telephony.CallRegistry.CallSignal) {
+        runCatching {
+            val existing = database.telephony().call(signal.id)
+            val ended = signal.state == "ENDED"
+            if (existing == null) {
+                database.telephony().upsertCall(
+                    CallEntity(
+                        id = signal.id,
+                        address = signal.address,
+                        direction = signal.direction,
+                        state = signal.state,
+                        startedAt = signal.startedAt,
+                        subscriptionId = null,
+                        outcome = if (signal.direction == "INCOMING" && signal.state == "RINGING") {
+                            "MISSED"
+                        } else {
+                            "IN_PROGRESS"
+                        },
+                    ),
+                )
+            } else {
+                val outcome = when {
+                    ended && existing.outcome == "MISSED" -> "MISSED"
+                    ended -> "ANSWERED"
+                    signal.state == "ACTIVE" -> "ANSWERED"
+                    else -> existing.outcome
+                }
+                database.telephony().upsertCall(
+                    existing.copy(
+                        state = signal.state,
+                        outcome = outcome,
+                        endedAt = if (ended) clock.now() else existing.endedAt,
+                        durationSeconds = if (ended) {
+                            ((clock.now() - signal.startedAt) / 1000).coerceAtLeast(0)
+                        } else {
+                            existing.durationSeconds
+                        },
+                    ),
+                )
+            }
+            val type = when (signal.state) {
+                "RINGING" -> GatewayEventType.CALL_INCOMING
+                "DIALING" -> GatewayEventType.CALL_OUTGOING
+                "ACTIVE" -> GatewayEventType.CALL_ANSWERED
+                "HOLDING" -> GatewayEventType.CALL_HELD
+                "ENDED" -> GatewayEventType.CALL_ENDED
+                else -> null
+            }
+            when (signal.state) {
+                "RINGING" -> notifications.notifyIncomingCall(signal.address, signal.id)
+                "ACTIVE", "ENDED" -> notifications.cancelIncomingCall()
+            }
+            if (type != null) {
+                events.publish(type, mapOf("call_id" to signal.id, "state" to signal.state))
+            }
+        }
+    }
+
+    val authenticator = com.opensim.gateway.gateway.RequestAuthenticator(auth)
+
+    val router: Router = buildApiRouter(services) { request -> authenticator.authenticate(request) }
         .also { it.registerAdminRoutes(services) }
 
     @Volatile
@@ -140,7 +243,7 @@ class AppContainer(private val context: Context) {
             router = router,
             assets = assetLoader,
             apiKeyResolver = { request ->
-                runBlocking { authenticateApiKeyOnly(request) }.valueOrNull()
+                runBlocking { authenticator.authenticateApiKey(request) }.valueOrNull()
             },
         )
         return try {
@@ -188,36 +291,6 @@ class AppContainer(private val context: Context) {
             activeConnections = server?.connectionCount() ?: 0,
             requestCount = server?.requestCount ?: 0,
         )
-    }
-
-    // ------------------------------------------------------- authentication
-
-    private suspend fun authenticate(request: HttpRequestContext): ApiResult<AuthenticatedPrincipal> {
-        val bearer = request.header("authorization")?.removePrefix("Bearer ")?.trim()
-        if (!bearer.isNullOrBlank()) {
-            return auth.authenticateApiKey(bearer)
-        }
-        val token = sessionToken(request)
-        val principal = auth.sessionPrincipal(token)
-            ?: return ApiResult.Failure(ApiError.unauthorized("Provide an API key or sign in to the web panel."))
-        if (request.method != HttpMethod.GET && request.method != HttpMethod.OPTIONS) {
-            if (!auth.validateCsrf(token, request.header("x-osg-csrf"))) {
-                return ApiResult.Failure(
-                    ApiError(
-                        code = "csrf_failed",
-                        message = "A valid X-OSG-CSRF header is required for state-changing requests.",
-                        httpStatus = 403,
-                    ),
-                )
-            }
-        }
-        return ApiResult.Success(principal)
-    }
-
-    private suspend fun authenticateApiKeyOnly(request: HttpRequestContext): ApiResult<AuthenticatedPrincipal> {
-        val bearer = request.header("authorization")?.removePrefix("Bearer ")?.trim()
-            ?: return ApiResult.Failure(ApiError.unauthorized())
-        return auth.authenticateApiKey(bearer)
     }
 
     // --------------------------------------------------------------- events
@@ -268,6 +341,12 @@ class AppContainer(private val context: Context) {
             ),
         )
         notifications.notifyIncomingSms(message.address, message.body)
+
+        // Automation runs after the message is durably stored, so a rule that
+        // replies can never fire for a message that was lost.
+        runCatching {
+            automation.onIncomingSms(message.address, message.body, message.subscriptionId)
+        }
     }
 
     suspend fun onMmsNotification(intent: android.content.Intent) {
@@ -302,13 +381,6 @@ class AppContainer(private val context: Context) {
         const val KEY_PORT = "server.port"
         const val KEY_ONBOARDED = "app.onboarded"
 
-        private fun sessionToken(request: HttpRequestContext): String? {
-            val cookie = request.header("cookie") ?: return null
-            return cookie.split(';')
-                .map { it.trim() }
-                .firstOrNull { it.startsWith("osg_session=") }
-                ?.substringAfter('=')
-        }
     }
 }
 

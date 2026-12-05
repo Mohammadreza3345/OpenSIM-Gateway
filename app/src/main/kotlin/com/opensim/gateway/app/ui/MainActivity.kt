@@ -1,5 +1,6 @@
 package com.opensim.gateway.app.ui
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -36,17 +37,41 @@ import com.opensim.gateway.app.service.WorkScheduler
 
 class MainActivity : ComponentActivity() {
 
+    /**
+     * A `tel:` URI arrives from `ACTION_DIAL`/`ACTION_VIEW` while this app holds
+     * the dialer role. It only pre-fills the dialer; nothing is called without
+     * the owner pressing the button.
+     */
+    private var pendingDial by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val container = (application as OpenSimApplication).container
         WorkScheduler.schedule(this)
+        pendingDial = dialNumberFrom(intent)
         setContent {
             OpenSimTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    AppRoot(container)
+                    AppRoot(
+                        container = container,
+                        pendingDial = pendingDial,
+                        onDialConsumed = { pendingDial = null },
+                    )
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingDial = dialNumberFrom(intent)
+    }
+
+    private fun dialNumberFrom(intent: Intent?): String? {
+        val data = intent?.data ?: return null
+        if (!data.scheme.equals("tel", ignoreCase = true)) return null
+        return data.schemeSpecificPart?.trim()?.takeIf { it.isNotEmpty() }
     }
 }
 
@@ -59,7 +84,7 @@ private enum class Tab(val labelRes: Int, val icon: ImageVector) {
 }
 
 @Composable
-private fun AppRoot(container: AppContainer) {
+private fun AppRoot(container: AppContainer, pendingDial: String?, onDialConsumed: () -> Unit) {
     var onboarded by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(Unit) {
         onboarded = container.setting(AppContainer.KEY_ONBOARDED) == "true"
@@ -70,13 +95,13 @@ private fun AppRoot(container: AppContainer) {
             container = container,
             onFinished = { onboarded = true },
         )
-        true -> MainScaffold(container)
+        true -> MainScaffold(container, pendingDial, onDialConsumed)
     }
 }
 
 @Composable
-private fun MainScaffold(container: AppContainer) {
-    var tab by remember { mutableStateOf(Tab.Home) }
+private fun MainScaffold(container: AppContainer, pendingDial: String?, onDialConsumed: () -> Unit) {
+    var tab by remember { mutableStateOf(if (pendingDial != null) Tab.Phone else Tab.Home) }
     Scaffold(
         bottomBar = {
             NavigationBar {
@@ -94,8 +119,8 @@ private fun MainScaffold(container: AppContainer) {
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (tab) {
                 Tab.Home -> HomeScreen(container, onOpenGateway = { tab = Tab.Gateway })
-                Tab.Messages -> MessagesScreen(container)
-                Tab.Phone -> PhoneScreen(container)
+                Tab.Messages -> MessagesScreen(container, initialRecipient = pendingDial, onRecipientConsumed = onDialConsumed)
+                Tab.Phone -> PhoneScreen(container, initialNumber = pendingDial, onConsumed = onDialConsumed)
                 Tab.Gateway -> GatewayScreen(container)
                 Tab.Settings -> SettingsScreen(container)
             }

@@ -1,0 +1,26 @@
+{
+  "name": "opensim-gateway",
+  "version": "1.0.0",
+  "description": "Client and webhook verifier for the OpenSIM Gateway REST API",
+  "type": "module",
+  "main": "opensim-gateway.mjs",
+  "exports": {
+    ".": "./opensim-gateway.mjs"
+  },
+  "files": [
+    "opensim-gateway.mjs",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "sms",
+    "gateway",
+    "android",
+    "webhook",
+    "self-hosted"
+  ],
+  "license": "SEE LICENSE IN ../../LICENSE",
+  "sideEffects": false
+}

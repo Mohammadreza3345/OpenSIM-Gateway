@@ -26,8 +26,9 @@ code exists **and** was compiled; device verification is tracked separately in
 - [x] Read inbox/sent/failed from the platform provider
 - [ ] MMS send/receive pipeline
 - [ ] Quick reply notifications
+- [x] Message templates (store, `{{placeholders}}`, `/sms/templates`, `template_id` on send)
 - [ ] Message templates UI
-- [ ] Backup/restore of gateway metadata
+- [x] Encrypted backup/restore of gateway metadata (API; no screen yet)
 
 ## Milestone 3 — Embedded gateway
 
@@ -38,16 +39,16 @@ code exists **and** was compiled; device verification is tracked separately in
 - [x] WebSocket event stream
 - [x] Webhook dispatcher with HMAC, retries, attempt log
 - [x] Web panel packaged in the APK
-- [x] OpenAPI document
-- [ ] API request tests against the real server (needs instrumentation runner)
+- [x] OpenAPI document (65 paths)
+- [x] API request tests against the real server (`EmbeddedServerTest`, real sockets on the JVM)
 
 ## Milestone 4 — Phone
 
 - [x] Dialer screen (place cellular call)
-- [ ] Default dialer role qualification
-- [ ] `InCallService` implementation
-- [ ] Answer/reject/hold/resume/DTMF
-- [ ] Incoming call UI
+- [ ] Default dialer role qualification (device verification)
+- [x] `InCallService` implementation (code; device-unverified)
+- [x] Answer/reject/hold/resume/DTMF (code; `501` when the role is not held)
+- [x] Incoming call UI (full-screen intent; device-unverified)
 - [ ] Call log import from the provider
 
 ## Milestone 5 — Administration
@@ -55,25 +56,27 @@ code exists **and** was compiled; device verification is tracked separately in
 - [x] API key management
 - [x] Contacts read/create/delete through the provider
 - [x] Automation rule storage + execution log model
-- [ ] Automation engine execution (triggers/conditions/actions)
-- [ ] Backup and restore UI
-- [ ] Contacts screen, analytics screen, recordings screen
-- [ ] CSV contact import
+- [x] Automation engine execution (reply / forward / publish_event, rate limited)
+- [ ] Backup and restore UI (API exists)
+- [x] Contacts screen, analytics screen
+- [ ] Recordings screen
+- [ ] CSV contact import (returns `501` by design: partial address-book writes cannot be rolled back)
 
 ## Milestone 6 — Reliability
 
 - [x] Foreground service with persistent notification
 - [x] Queue sweep + webhook retry workers
 - [x] Boot recovery attempt
-- [ ] Diagnostics screen with service state timeline
+- [x] Diagnostics screen (service, queue, storage, permissions)
 - [ ] 24h / 72h reliability procedure executed on a device
 
 ## Milestone 7 — Remote access
 
 - [ ] Optional relay component
 - [ ] `RemoteDeviceEntity`/`CommandEntity` DAOs and pairing flow
-- [ ] Python / JavaScript / PHP SDKs
-- [ ] n8n / Home Assistant / Asterisk examples
+- [x] Python / JavaScript / PHP SDKs (`sdk/`)
+- [x] n8n integration (`integrations/n8n`)
+- [ ] Home Assistant / Asterisk examples
 
 ## Milestone 8 — Advanced communications
 

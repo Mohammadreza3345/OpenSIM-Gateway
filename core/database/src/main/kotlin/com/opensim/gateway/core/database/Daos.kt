@@ -98,6 +98,12 @@ interface MessageDao {
 
     @Query("SELECT COUNT(*) FROM messages WHERE status = :status AND createdAt >= :since")
     suspend fun countStatusSince(status: String, since: Long): Int
+
+    @Query("SELECT COUNT(*) FROM messages")
+    suspend fun countAll(): Int
+
+    @Query("SELECT COUNT(*) FROM messages WHERE status = :status")
+    suspend fun countByStatus(status: String): Int
 }
 
 @Dao
@@ -263,6 +269,28 @@ interface GatewayDao {
 
     @Query("SELECT * FROM automation_runs WHERE ruleId = :ruleId ORDER BY createdAt DESC LIMIT :limit")
     suspend fun runs(ruleId: String, limit: Int): List<AutomationRunEntity>
+}
+
+@Dao
+interface TemplateDao {
+
+    @Query("SELECT * FROM message_templates ORDER BY name ASC")
+    suspend fun all(): List<MessageTemplateEntity>
+
+    @Query("SELECT * FROM message_templates WHERE id = :id LIMIT 1")
+    suspend fun find(id: String): MessageTemplateEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(template: MessageTemplateEntity)
+
+    @Query("UPDATE message_templates SET usageCount = usageCount + 1, updatedAt = :at WHERE id = :id")
+    suspend fun incrementUsage(id: String, at: Long)
+
+    @Query("DELETE FROM message_templates WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("SELECT COUNT(*) FROM message_templates")
+    suspend fun count(): Int
 }
 
 @Dao

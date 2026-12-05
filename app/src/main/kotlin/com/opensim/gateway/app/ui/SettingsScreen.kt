@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,9 +33,32 @@ import com.opensim.gateway.app.R
 import com.opensim.gateway.core.common.ApiResult
 import kotlinx.coroutines.launch
 
-/** Settings: credentials, language, capability report and about. */
+private enum class SettingsPage { MAIN, DIAGNOSTICS, CONTACTS, ANALYTICS }
+
+/** Settings: credentials, tools, capability report and about. */
 @Composable
 fun SettingsScreen(container: AppContainer) {
+    var page by remember { mutableStateOf(SettingsPage.MAIN) }
+    when (page) {
+        SettingsPage.MAIN -> SettingsMain(container) { page = it }
+        else -> Column(Modifier.fillMaxSize()) {
+            OutlinedButton(
+                onClick = { page = SettingsPage.MAIN },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            ) { Text(stringResource(R.string.action_back)) }
+            Box(Modifier.weight(1f)) {
+                when (page) {
+                    SettingsPage.DIAGNOSTICS -> DiagnosticsScreen(container)
+                    SettingsPage.CONTACTS -> ContactsScreen(container) { }
+                    else -> AnalyticsScreen(container)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsMain(container: AppContainer, onNavigate: (SettingsPage) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var current by remember { mutableStateOf("") }
@@ -51,6 +75,21 @@ fun SettingsScreen(container: AppContainer) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(stringResource(R.string.nav_settings), style = MaterialTheme.typography.headlineSmall)
+
+        Card {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.settings_tools), style = MaterialTheme.typography.titleMedium)
+                Button(onClick = { onNavigate(SettingsPage.DIAGNOSTICS) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.settings_diagnostics))
+                }
+                OutlinedButton(onClick = { onNavigate(SettingsPage.CONTACTS) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.settings_contacts))
+                }
+                OutlinedButton(onClick = { onNavigate(SettingsPage.ANALYTICS) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.settings_analytics))
+                }
+            }
+        }
 
         Card {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -124,6 +163,7 @@ fun SettingsScreen(container: AppContainer) {
                 Text("SMS read permission: ${capabilities.canReadSms}")
                 Text("Default SMS app: ${capabilities.isDefaultSmsApp}")
                 Text("Default dialer: ${capabilities.isDefaultDialer}")
+                Text("In-call service bound: ${com.opensim.gateway.app.telephony.CallRegistry.isAvailable}")
                 Text("Call recording: ${if (capabilities.canRecordCellularCalls) "supported" else "unsupported"}")
                 Text(capabilities.recordingLimitation.orEmpty(), style = MaterialTheme.typography.bodySmall)
                 Text("SIP: ${if (capabilities.sipSupported) "supported" else "not bundled"}")

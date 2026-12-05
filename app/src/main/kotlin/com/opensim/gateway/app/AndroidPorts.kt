@@ -154,7 +154,8 @@ class AndroidDeviceInfo(
             recordingLimitation = "Android does not expose two-sided cellular call audio to third-party apps. " +
                 "A recording provider may be added only where the OEM explicitly supports it.",
             sipSupported = false,
-            sipLimitation = "The SIP/VoIP stack is not bundled in this build. Calls are cellular only.",
+            sipLimitation = "The SIP/VoIP media stack is not bundled in this build. Calls are cellular only; " +
+                "SIP account records can be stored but cannot register or place calls yet.",
             gsmToSipBridgeSupported = false,
             gsmToSipLimitation = "Bridging cellular audio into SIP requires platform access this app does not have.",
         )
@@ -166,9 +167,11 @@ class AndroidDeviceInfo(
 /**
  * Cellular call control through the public Telecom APIs.
  *
- * Answering, rejecting, holding and DTMF require the app to be the default
- * dialer with a registered InCallService. That is not implemented yet, so those
- * operations return an explicit unsupported error rather than a fake success.
+ * Placing a call uses [TelecomManager.placeCall] while the app holds the dialer
+ * role, so the registered InCallService receives it and API control works; it
+ * falls back to `ACTION_CALL` otherwise. In-call commands are forwarded to
+ * [com.opensim.gateway.app.telephony.CallRegistry], which returns an explicit
+ * `capability_unsupported` (501) answer when the dialer role is not held.
  */
 class AndroidCalls(
     private val context: Context,
@@ -185,17 +188,34 @@ class AndroidCalls(
                 )
             }
             val telecom = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
-            val handle = subscriptionId?.let { id ->
-                telecom?.callCapablePhoneAccounts?.firstOrNull { account ->
-                    account.id.contains(id.toString())
-                }
+            // `callCapablePhoneAccounts` needs READ_PHONE_STATE; without it a
+            // specific SIM cannot be requested and the call uses the default.
+            val canReadAccounts = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_PHONE_STATE,
+            ) == PackageManager.PERMISSION_GRANTED
+            val handle = subscriptionId?.takeIf { canReadAccounts }?.let { id ->
+                runCatching {
+                    telecom?.callCapablePhoneAccounts?.firstOrNull { account ->
+                        account.id.contains(id.toString())
+                    }
+                }.getOrNull()
             }
-            val intent = Intent(Intent.ACTION_CALL, Uri.fromParts("tel", address, null)).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                if (handle != null) putExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, handle)
-            }
+            val uri = Uri.fromParts("tel", address, null)
             try {
-                context.startActivity(intent)
+                if (roles.isDefaultDialer() && telecom != null) {
+                    val extras = android.os.Bundle().apply {
+                        putBoolean(TelecomManager.EXTRA_START_CALL_WITH_SPEAKERPHONE, speaker)
+                        if (handle != null) putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, handle)
+                    }
+                    telecom.placeCall(uri, extras)
+                } else {
+                    val intent = Intent(Intent.ACTION_CALL, uri).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        if (handle != null) putExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, handle)
+                    }
+                    context.startActivity(intent)
+                }
                 ApiResult.Success(CallHandle(Ids.newId("call")))
             } catch (e: SecurityException) {
                 ApiResult.Failure(
@@ -208,28 +228,26 @@ class AndroidCalls(
             }
         }
 
-    override fun activeCalls(): List<ActiveCall> = emptyList()
+    override fun activeCalls(): List<ActiveCall> =
+        com.opensim.gateway.app.telephony.CallRegistry.snapshot()
 
-    override suspend fun answer(callId: String): ApiResult<Unit> = unsupported()
+    override suspend fun answer(callId: String): ApiResult<Unit> =
+        com.opensim.gateway.app.telephony.CallRegistry.answer(callId)
 
-    override suspend fun reject(callId: String): ApiResult<Unit> = unsupported()
+    override suspend fun reject(callId: String): ApiResult<Unit> =
+        com.opensim.gateway.app.telephony.CallRegistry.reject(callId)
 
-    override suspend fun hangup(callId: String): ApiResult<Unit> = unsupported()
+    override suspend fun hangup(callId: String): ApiResult<Unit> =
+        com.opensim.gateway.app.telephony.CallRegistry.hangup(callId)
 
-    override suspend fun hold(callId: String): ApiResult<Unit> = unsupported()
+    override suspend fun hold(callId: String): ApiResult<Unit> =
+        com.opensim.gateway.app.telephony.CallRegistry.hold(callId)
 
-    override suspend fun resume(callId: String): ApiResult<Unit> = unsupported()
+    override suspend fun resume(callId: String): ApiResult<Unit> =
+        com.opensim.gateway.app.telephony.CallRegistry.resume(callId)
 
-    override suspend fun sendDtmf(callId: String, digits: String): ApiResult<Unit> = unsupported()
-
-    private fun unsupported(): ApiResult<Unit> = ApiResult.Failure(
-        ApiError(
-            code = "capability_unsupported",
-            message = "In-call control needs OpenSIM Gateway to be the default dialer with an InCallService, " +
-                "which this build does not provide yet.",
-            httpStatus = 501,
-        ),
-    )
+    override suspend fun sendDtmf(callId: String, digits: String): ApiResult<Unit> =
+        com.opensim.gateway.app.telephony.CallRegistry.sendDtmf(callId, digits)
 }
 
 /** Contacts through the platform provider. */

@@ -250,6 +250,85 @@ fun Router.registerAdminRoutes(services: ApiServices) {
         ok(buildJsonObject { put("items", JsonArray(attempts.map { it.toApiJson() })) })
     }
 
+    // ------------------------------------------------------------- templates
+    get("/sms/templates", setOf(Scope.SMS_READ)) {
+        val items = db.templates().all()
+        ok(buildJsonObject { put("items", JsonArray(items.map { it.toApiJson() })) })
+    }
+
+    post("/sms/templates", setOf(Scope.SMS_MANAGE)) { request ->
+        val json = request.bodyJson() ?: return@post fail(ApiError.validation("A JSON body is required."))
+        val name = json.string("name") ?: return@post fail(ApiError.validation("name is required."))
+        val body = json.string("body") ?: return@post fail(ApiError.validation("body is required."))
+        when (val result = services.automation.createTemplate(name, body, json.string("category"))) {
+            is ApiResult.Failure -> fail(result.error)
+            is ApiResult.Success -> ok(result.value.toApiJson(), status = 201)
+        }
+    }
+
+    patch("/sms/templates/{id}", setOf(Scope.SMS_MANAGE)) { request ->
+        val json = request.bodyJson() ?: return@patch fail(ApiError.validation("A JSON body is required."))
+        when (
+            val result = services.automation.updateTemplate(
+                id = request.param("id"),
+                name = json.string("name"),
+                body = json.string("body"),
+                category = json.string("category"),
+            )
+        ) {
+            is ApiResult.Failure -> fail(result.error)
+            is ApiResult.Success -> ok(result.value.toApiJson())
+        }
+    }
+
+    delete("/sms/templates/{id}", setOf(Scope.SMS_MANAGE)) { request ->
+        val id = request.param("id")
+        db.templates().find(id) ?: return@delete fail(ApiError.notFound("Template"))
+        db.templates().delete(id)
+        ok(buildJsonObject { put("deleted", true) })
+    }
+
+    // ---------------------------------------------------------------- backup
+    post("/backup/export", setOf(Scope.ADMIN)) { request ->
+        val json = request.bodyJson() ?: return@post fail(ApiError.validation("A JSON body is required."))
+        val passphrase = json.string("passphrase")
+            ?: return@post fail(ApiError.validation("passphrase is required.", field = "passphrase"))
+        when (val result = services.backup.export(passphrase.toCharArray())) {
+            is ApiResult.Failure -> fail(result.error)
+            is ApiResult.Success -> ok(
+                buildJsonObject {
+                    put("format", "osgb1")
+                    put("size_bytes", result.value.size)
+                    put("created_at", services.clock.now())
+                    put(
+                        "payload_base64",
+                        java.util.Base64.getEncoder().encodeToString(result.value),
+                    )
+                },
+                status = 201,
+            )
+        }
+    }
+
+    post("/backup/restore", setOf(Scope.ADMIN)) { request ->
+        val json = request.bodyJson() ?: return@post fail(ApiError.validation("A JSON body is required."))
+        val passphrase = json.string("passphrase")
+            ?: return@post fail(ApiError.validation("passphrase is required.", field = "passphrase"))
+        val payload = json.string("payload_base64")
+            ?: return@post fail(ApiError.validation("payload_base64 is required.", field = "payload_base64"))
+        val bytes = runCatching { java.util.Base64.getDecoder().decode(payload) }.getOrNull()
+            ?: return@post fail(ApiError.validation("payload_base64 is not valid base64.", field = "payload_base64"))
+        if (bytes.size > BackupService.MAX_BACKUP_BYTES) {
+            return@post fail(
+                ApiError(code = "payload_too_large", message = "The backup exceeds the size limit.", httpStatus = 413),
+            )
+        }
+        when (val result = services.backup.restore(bytes, passphrase.toCharArray())) {
+            is ApiResult.Failure -> fail(result.error)
+            is ApiResult.Success -> ok(services.backup.summaryJson(result.value))
+        }
+    }
+
     // ------------------------------------------------------------ statistics
     get("/statistics/overview", setOf(Scope.DEVICE_READ)) {
         val now = services.clock.now()

@@ -29,5 +29,7 @@ class ApiServices(
     val clock: GatewayClock,
     val secrets: MutableSecretStore,
     val database: OpenSimDatabase,
+    val automation: AutomationEngine,
+    val backup: BackupService,
     val serverInfo: () -> ServerRuntimeInfo,
 )

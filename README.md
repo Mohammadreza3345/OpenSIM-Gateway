@@ -7,10 +7,17 @@ self-hosted SMS gateway with a REST API, WebSocket events, signed webhooks and a
 embedded web panel. It needs no account, no subscription, no cloud, no Firebase
 and no root for its core features.
 
-> **Honest status:** this repository is an early, buildable implementation. Read
-> [`BUILD_STATUS.md`](BUILD_STATUS.md) and [`CAPABILITIES.md`](CAPABILITIES.md)
-> before relying on it. Features that Android does not actually allow are
+> **Honest status:** this repository is an early, buildable implementation that
+> has **not yet run on a physical phone**. Read [`BUILD_STATUS.md`](BUILD_STATUS.md),
+> [`CAPABILITIES.md`](CAPABILITIES.md) and [`TEST_REPORT.md`](TEST_REPORT.md)
+> before relying on it, and [`FEATURE_MATRIX.md`](FEATURE_MATRIX.md) for the
+> per-feature classification. Features that Android does not actually allow are
 > reported as unsupported in the app and the API — never simulated.
+>
+> Clients: [`sdk/`](sdk) (Python, JavaScript, PHP) and
+> [`integrations/n8n`](integrations/n8n). Security posture:
+> [`SECURITY_AUDIT.md`](SECURITY_AUDIT.md). Before distributing a build:
+> [`RELEASE_CHECKLIST.md`](RELEASE_CHECKLIST.md).
 
 ---
 
@@ -30,7 +37,7 @@ and no root for its core features.
 | Dual-SIM selection per request/send | Implemented |
 | English + Persian UI | Implemented |
 | Default-SMS-app message receiver | Implemented (needs the role) |
-| Default dialer / InCallService controls | **Not implemented** — reports unsupported |
+| Default dialer / InCallService controls | Implemented (needs the dialer role) — code-complete, device-unverified |
 | MMS send/receive | **Not implemented** — reports unsupported |
 | Cellular call recording | **Not possible via public APIs** — reports unsupported |
 | SIP / VoIP client | **Not bundled** — reports unsupported |
@@ -143,8 +150,10 @@ See [`SECURITY.md`](SECURITY.md) and [`PRIVACY.md`](PRIVACY.md).
 
 - Third-party apps cannot capture both sides of a cellular call. The app shows
   "Not supported on this device" instead of pretending.
-- In-call control (answer/reject/hold/DTMF) requires being the default dialer with
-  a registered `InCallService`; that is not implemented yet.
+- In-call control (answer/reject/hold/resume/DTMF) requires being the default
+  dialer with a registered `InCallService`. This build implements it and answers
+  `501 capability_unsupported` when the role is not held, but it has not been run
+  on a physical phone yet (see `REAL_DEVICE_TEST_PLAN.md`).
 - MMS requires carrier APN cooperation and platform APIs that are not wired up.
 - RCS is not supported and is not advertised.
 - Google Play restricts SMS and call-log permissions; distributing the APK from

@@ -324,7 +324,11 @@ class MessageQueueService(
     }
 
     suspend fun cancel(messageId: String): ApiResult<Unit> {
-        val job = jobs.findById(messageId) ?: return ApiResult.Failure(ApiError.notFound("Queued message"))
+        // The public identifier is the message id, not the job id; they are
+        // distinct rows that happen to be linked by `messageId`.
+        val job = jobs.findByMessageId(messageId)
+            ?: jobs.findById(messageId)
+            ?: return ApiResult.Failure(ApiError.notFound("Queued message"))
         if (job.status == MessageStatus.SENDING.name) {
             return ApiResult.Failure(
                 ApiError.conflict("The message is already being transmitted and cannot be cancelled safely."),
@@ -348,7 +352,9 @@ class MessageQueueService(
     }
 
     suspend fun retry(messageId: String): ApiResult<Unit> {
-        val job = jobs.findById(messageId) ?: return ApiResult.Failure(ApiError.notFound("Message"))
+        val job = jobs.findByMessageId(messageId)
+            ?: jobs.findById(messageId)
+            ?: return ApiResult.Failure(ApiError.notFound("Message"))
         if (job.status == MessageStatus.SEND_OUTCOME_UNKNOWN.name) {
             return ApiResult.Failure(
                 ApiError.conflict(

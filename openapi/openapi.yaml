@@ -38,6 +38,11 @@ tags:
   - name: settings
   - name: admin
 
+  - name: contacts
+  - name: automations
+  - name: webhooks
+  - name: backup
+  - name: statistics
 paths:
   /health:
     get:
@@ -609,6 +614,378 @@ paths:
         "200": { $ref: "#/components/responses/DataObject" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /device/diagnostics:
+    get:
+      tags: [device]
+      summary: Self-check for the diagnostics screen
+      description: |
+        Counters, queue depth, storage, battery, permission and role state, and
+        the list of capabilities this device does not support. Read-only.
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /sms/templates:
+    get:
+      tags: [sms]
+      summary: List message templates
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [sms]
+      summary: Create a template with `{{placeholder}}` variables
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, body]
+              properties:
+                name: { type: string }
+                body:
+                  type: string
+                  maxLength: 2000
+                  description: "Placeholders look like {{customer_name}}."
+                category: { type: string }
+      responses:
+        "201": { $ref: "#/components/responses/DataObject" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /sms/templates/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    patch:
+      tags: [sms]
+      summary: Update a template
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                body: { type: string }
+                category: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [sms]
+      summary: Delete a template
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /contacts:
+    get:
+      tags: [contacts]
+      summary: List or search the address book
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 100, maximum: 500 }
+        - name: offset
+          in: query
+          schema: { type: integer, default: 0 }
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "403":
+          description: READ_CONTACTS permission not granted
+    post:
+      tags: [contacts]
+      summary: Create a contact
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ContactInput" }
+      responses:
+        "201": { $ref: "#/components/responses/DataObject" }
+        "403":
+          description: WRITE_CONTACTS permission not granted
+
+  /contacts/export:
+    get:
+      tags: [contacts]
+      summary: Export every contact as CSV
+      responses:
+        "200":
+          description: CSV file
+          content:
+            text/csv:
+              schema: { type: string }
+        "403":
+          description: READ_CONTACTS permission not granted
+
+  /contacts/import:
+    post:
+      tags: [contacts]
+      summary: Bulk import (not implemented)
+      description: |
+        Returns `501 capability_unsupported`. Partial writes to the shared
+        address book cannot be rolled back, so the gateway refuses instead of
+        pretending. Use the CSV export and individual creates.
+      responses:
+        "501": { $ref: "#/components/responses/NotImplemented" }
+
+  /contacts/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [contacts]
+      summary: Read one contact
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [contacts]
+      summary: Update a contact
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ContactInput" }
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [contacts]
+      summary: Delete a contact
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /automations:
+    get:
+      tags: [automations]
+      summary: List rules
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+    post:
+      tags: [automations]
+      summary: Create a rule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AutomationInput" }
+      responses:
+        "201": { $ref: "#/components/responses/DataObject" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /automations/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    patch:
+      tags: [automations]
+      summary: Update a rule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AutomationInput" }
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [automations]
+      summary: Delete a rule
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+
+  /automations/{id}/executions:
+    get:
+      tags: [automations]
+      summary: Recent runs of one rule
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - name: limit
+          in: query
+          schema: { type: integer, default: 50, maximum: 200 }
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+
+  /webhooks:
+    get:
+      tags: [webhooks]
+      summary: List webhooks (never returns the signing secret)
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+    post:
+      tags: [webhooks]
+      summary: Register a webhook
+      description: |
+        The URL must be `https` and must not resolve to a loopback, private or
+        link-local address. `allow_loopback` exists only for local development.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string, format: uri }
+                events:
+                  type: string
+                  description: "Comma separated event types, or `*`."
+                  default: "*"
+                enabled: { type: boolean, default: true }
+                allow_loopback: { type: boolean, default: false }
+      responses:
+        "201": { $ref: "#/components/responses/DataObject" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /webhooks/attempts:
+    get:
+      tags: [webhooks]
+      summary: Recent delivery attempts
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, default: 100, maximum: 500 }
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+
+  /webhooks/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    patch:
+      tags: [webhooks]
+      summary: Update a webhook
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                url: { type: string, format: uri }
+                events: { type: string }
+                enabled: { type: boolean }
+                allow_loopback: { type: boolean }
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [webhooks]
+      summary: Delete a webhook and its signing secret
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+
+  /webhooks/{id}/test:
+    post:
+      tags: [webhooks]
+      summary: Send a signed test delivery
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: "Delivery result (`delivered: true|false`)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DataEnvelope" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /backup/export:
+    post:
+      tags: [backup]
+      summary: Export an encrypted backup
+      description: |
+        AES-256-GCM with a PBKDF2-SHA256 key (120 000 iterations). The response
+        contains the `OSGB1` envelope as base64. Secrets (API key digests, the
+        admin hash, webhook secrets) are not included.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [passphrase]
+              properties:
+                passphrase: { type: string, format: password, minLength: 8 }
+      responses:
+        "201":
+          description: Encrypted envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      format: { type: string, example: osgb1 }
+                      size_bytes: { type: integer }
+                      created_at: { type: integer, format: int64 }
+                      payload_base64: { type: string, format: byte }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "413":
+          description: Backup exceeds the 4 MiB limit
+
+  /backup/restore:
+    post:
+      tags: [backup]
+      summary: Restore an encrypted backup
+      description: A wrong passphrase or a modified byte fails the GCM tag; no partial restore happens.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [passphrase, payload_base64]
+              properties:
+                passphrase: { type: string, format: password }
+                payload_base64: { type: string, format: byte }
+      responses:
+        "200":
+          description: What was restored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DataEnvelope" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "413":
+          description: Payload exceeds the 4 MiB limit
+
+  /statistics/overview:
+    get:
+      tags: [statistics]
+      summary: Last 24 hours at a glance
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+
+  /statistics/sms:
+    get:
+      tags: [statistics]
+      summary: Per-day SMS counts
+      parameters:
+        - name: days
+          in: query
+          schema: { type: integer, default: 7, maximum: 90 }
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+
+  /statistics/calls:
+    get:
+      tags: [statistics]
+      summary: Call totals by outcome and duration
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
+
+  /statistics/sims:
+    get:
+      tags: [statistics]
+      summary: SIM usage summary
+      responses:
+        "200": { $ref: "#/components/responses/DataObject" }
 
 components:
   securitySchemes:
@@ -740,6 +1117,39 @@ components:
             id: { type: string }
             status: { $ref: "#/components/schemas/MessageStatus" }
             segments: { type: integer, minimum: 1 }
+
+    ContactInput:
+      type: object
+      properties:
+        display_name: { type: string }
+        numbers:
+          type: array
+          items: { type: string, example: "+15551234567" }
+        emails:
+          type: array
+          items: { type: string, format: email }
+        starred: { type: boolean, default: false }
+    AutomationInput:
+      type: object
+      required: [name, trigger]
+      properties:
+        name: { type: string }
+        trigger:
+          type: string
+          description: "Event type that starts the rule, e.g. sms.received."
+        conditions:
+          type: object
+          description: e.g. {"body_contains":"unsubscribe","from_matches":"^\\+1555"}
+          additionalProperties: true
+        actions:
+          type: object
+          description: |
+            e.g. {"reply":"STOP received"} or {"forward":{"to":"+1555..."}} or
+            {"publish_event":true}. Every action is bounded by rate_limit_per_hour.
+          additionalProperties: true
+        enabled: { type: boolean, default: true }
+        priority: { type: integer, default: 100 }
+        rate_limit_per_hour: { type: integer, default: 30, minimum: 1, maximum: 600 }
 
   responses:
     DataObject:

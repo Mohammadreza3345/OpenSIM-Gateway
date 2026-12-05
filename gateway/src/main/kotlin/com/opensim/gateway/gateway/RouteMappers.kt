@@ -130,6 +130,21 @@ fun AutomationRuleEntity.toApiJson(): JsonObject = buildJsonObject {
     put("last_run_at", lastRunAt)
 }
 
+fun com.opensim.gateway.core.database.MessageTemplateEntity.toApiJson(): JsonObject = buildJsonObject {
+    put("id", id)
+    put("name", name)
+    put("body", body)
+    put("category", category)
+    put("usage_count", usageCount)
+    put("created_at", createdAt)
+    put("updated_at", updatedAt)
+    put("placeholders", buildJsonArray {
+        com.opensim.gateway.gateway.TemplateRenderer.placeholders(body).sorted().forEach {
+            add(kotlinx.serialization.json.JsonPrimitive(it))
+        }
+    })
+}
+
 fun WebhookEntity.toApiJson(): JsonObject = buildJsonObject {
     put("id", id)
     put("url", url)

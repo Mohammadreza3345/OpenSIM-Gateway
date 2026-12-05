@@ -1,7 +1,6 @@
 package com.opensim.gateway.gateway
 
 import com.opensim.gateway.core.common.ApiError
-import com.opensim.gateway.core.common.Redactor
 import com.opensim.gateway.core.security.AuthenticatedPrincipal
 import fi.iki.elonen.NanoHTTPD
 import fi.iki.elonen.NanoWSD
@@ -77,19 +76,29 @@ class EmbeddedGatewayServer(
         }
         val headers = session.headers.mapKeys { it.key.lowercase() }
 
-        if (method == HttpMethod.OPTIONS) {
-            return newFixedLengthResponse(
-                NanoHTTPD.Response.Status.NO_CONTENT,
-                "text/plain",
-                "",
-            ).apply {
-                addHeader("Access-Control-Allow-Origin", "null")
-                addHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
-                addHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, X-OSG-CSRF")
-            }
+        // Reject cross-site requests and DNS-rebinding hosts before doing any
+        // work. The web panel is same-origin, so no CORS headers are ever sent:
+        // a browser page on another origin simply cannot read a response.
+        val rejection = HttpGuard.rejectReason(
+            headers = headers,
+            port = config.port,
+            loopbackOnly = !config.allowLocalNetwork,
+        )
+        if (rejection != null) {
+            return toNano(
+                HttpResponse.error(
+                    403,
+                    ApiError(code = "origin_rejected", message = rejection, httpStatus = 403),
+                ),
+            )
         }
 
-        if (!path.startsWith("api/")) {
+        if (method == HttpMethod.OPTIONS) {
+            return newFixedLengthResponse(NanoHTTPD.Response.Status.NO_CONTENT, "text/plain", "")
+        }
+
+        val isApi = path == "api/v1" || path.startsWith("api/v1/")
+        if (!isApi) {
             return serveAsset(path)
         }
 
@@ -112,7 +121,7 @@ class EmbeddedGatewayServer(
 
         val request = HttpRequestContext(
             method = method,
-            path = path.removePrefix("api/v1").let { if (it.startsWith("/")) it else "/$it" }.ifEmpty { "/" },
+            path = "/" + path.removePrefix("api/v1").trimStart('/'),
             query = query,
             headers = headers,
             body = body,
@@ -122,13 +131,15 @@ class EmbeddedGatewayServer(
         val response = try {
             runBlocking { router.dispatch(request) }
         } catch (e: Exception) {
-            HttpResponse.error(500, ApiError.internal(Redactor.text(e.message ?: "server_error")))
+            // The exception text can contain SQL, paths or message bodies, so it
+            // is never sent to the client.
+            HttpResponse.error(500, ApiError.internal())
         }
         return toNano(response)
     }
 
     private fun serveAsset(path: String): NanoHTTPD.Response {
-        val sanitized = path.replace("..", "").trimStart('/')
+        val sanitized = path.replace("..", "").replace("\\", "").trimStart('/')
         val resolved = assets.open(sanitized)
             ?: assets.open("index.html")
             ?: return newFixedLengthResponse(
@@ -171,6 +182,34 @@ class EmbeddedGatewayServer(
     }
 
     override fun openWebSocket(handshakeRequest: NanoHTTPD.IHTTPSession): NanoWSD.WebSocket {
+        // The socket upgrade bypasses serveHttp, so the origin/rebinding guard
+        // has to run here too.
+        val handshakeHeaders = handshakeRequest.headers.mapKeys { it.key.lowercase() }
+        val rejected = HttpGuard.rejectReason(
+            headers = handshakeHeaders,
+            port = config.port,
+            loopbackOnly = !config.allowLocalNetwork,
+        )
+        if (rejected != null) {
+            return object : NanoWSD.WebSocket(handshakeRequest) {
+                override fun onOpen() {
+                    try {
+                        close(NanoWSD.WebSocketFrame.CloseCode.PolicyViolation, rejected, false)
+                    } catch (_: IOException) {
+                    }
+                }
+
+                override fun onClose(
+                    code: NanoWSD.WebSocketFrame.CloseCode?,
+                    reason: String?,
+                    initiatedByRemote: Boolean,
+                ) = Unit
+
+                override fun onMessage(message: NanoWSD.WebSocketFrame) = Unit
+                override fun onPong(pong: NanoWSD.WebSocketFrame) = Unit
+                override fun onException(exception: IOException) = Unit
+            }
+        }
         val token = handshakeRequest.parameters["token"]?.firstOrNull()
             ?: handshakeRequest.headers["authorization"]?.removePrefix("Bearer ")?.trim()
         val principal = token?.let {
@@ -211,7 +250,10 @@ class EmbeddedGatewayServer(
     fun broadcast(event: GatewayEvent) {
         val payload = event.toJson().toString()
         sessions.forEach { socket ->
-            runCatching { socket.send(payload) }
+            // A client only receives events its scopes allow it to read.
+            if (socket.accepts(event.type)) {
+                runCatching { socket.send(payload) }
+            }
         }
     }
 
@@ -221,6 +263,9 @@ class EmbeddedGatewayServer(
         handshakeRequest: NanoHTTPD.IHTTPSession,
         private val principal: AuthenticatedPrincipal,
     ) : NanoWSD.WebSocket(handshakeRequest) {
+
+        fun accepts(type: com.opensim.gateway.core.models.GatewayEventType): Boolean =
+            principal.has(requiredScopeFor(type))
 
         override fun onOpen() {
             sessions += this

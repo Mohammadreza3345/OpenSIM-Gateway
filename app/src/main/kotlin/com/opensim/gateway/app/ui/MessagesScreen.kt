@@ -24,6 +24,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,11 +51,24 @@ import java.util.concurrent.TimeUnit
  * reads that provider directly.
  */
 @Composable
-fun MessagesScreen(container: AppContainer) {
+fun MessagesScreen(
+    container: AppContainer,
+    initialRecipient: String? = null,
+    onRecipientConsumed: () -> Unit = {},
+) {
     var selected by remember { mutableStateOf<ConversationEntity?>(null) }
-    var showComposer by remember { mutableStateOf(false) }
+    var showComposer by remember { mutableStateOf(initialRecipient != null) }
+    var composerRecipient by remember { mutableStateOf(initialRecipient.orEmpty()) }
     val conversations by container.database.conversations().observeAll()
         .collectAsState(initial = emptyList())
+
+    LaunchedEffect(initialRecipient) {
+        if (initialRecipient != null) {
+            showComposer = true
+            composerRecipient = initialRecipient
+            onRecipientConsumed()
+        }
+    }
 
     if (selected != null) {
         ConversationDetail(container, selected!!) { selected = null }
@@ -114,7 +128,10 @@ fun MessagesScreen(container: AppContainer) {
     }
 
     if (showComposer) {
-        ComposerDialog(container) { showComposer = false }
+        ComposerDialog(container, composerRecipient) {
+            showComposer = false
+            composerRecipient = ""
+        }
     }
 }
 
@@ -212,8 +229,8 @@ private fun MessageBubble(message: MessageEntity) {
 }
 
 @Composable
-private fun ComposerDialog(container: AppContainer, onDismiss: () -> Unit) {
-    var to by remember { mutableStateOf("") }
+private fun ComposerDialog(container: AppContainer, initialTo: String, onDismiss: () -> Unit) {
+    var to by remember { mutableStateOf(initialTo) }
     var body by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()

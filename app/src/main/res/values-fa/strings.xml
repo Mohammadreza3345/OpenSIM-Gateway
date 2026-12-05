@@ -58,11 +58,18 @@
     <string name="settings_theme">پوسته</string>
     <string name="settings_password">گذرواژهٔ مدیر</string>
     <string name="settings_capabilities">توانمندی‌های دستگاه</string>
+    <string name="settings_tools">ابزارها</string>
+    <string name="settings_diagnostics">عیب‌یابی</string>
+    <string name="settings_contacts">مخاطبان</string>
+    <string name="settings_analytics">آمار محلی</string>
     <string name="settings_about">درباره</string>
 
     <string name="channel_gateway">سرویس دروازه</string>
     <string name="channel_messages">پیام‌های دریافتی</string>
     <string name="channel_failures">پیام‌های ناموفق</string>
+    <string name="channel_calls">تماس‌ها</string>
+    <string name="notification_incoming_call">تماس ورودی از %1$s</string>
+    <string name="notification_incoming_call_text">برای باز کردن صفحهٔ تماس ضربه بزنید</string>
     <string name="notification_service_title">دروازه OpenSIM فعال است</string>
     <string name="notification_service_text">سرور محلی: %1$s</string>
 

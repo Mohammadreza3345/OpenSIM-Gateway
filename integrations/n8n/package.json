@@ -1,0 +1,32 @@
+{
+  "name": "n8n-nodes-opensim-gateway",
+  "version": "1.0.0",
+  "description": "n8n node for OpenSIM Gateway: send SMS, place calls and read device state from a self-hosted Android gateway",
+  "keywords": [
+    "n8n-community-node-package",
+    "sms",
+    "opensim",
+    "gateway"
+  ],
+  "license": "SEE LICENSE IN ../../LICENSE",
+  "main": "index.js",
+  "files": [
+    "index.js",
+    "nodes",
+    "credentials",
+    "workflows",
+    "README.md"
+  ],
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "credentials": [
+      "credentials/OpenSimGatewayApi.credentials.js"
+    ],
+    "nodes": [
+      "nodes/OpenSimGateway/OpenSimGateway.node.js"
+    ]
+  },
+  "peerDependencies": {
+    "n8n-workflow": "*"
+  }
+}

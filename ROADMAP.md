@@ -18,37 +18,46 @@ The build compiles and its logic is unit-tested, but it has never run on a phone
 
 ## 0.2 — Reliability
 
-- [ ] Integration test for the embedded server against a real socket: routing,
-      auth, scope rejection, 405 and 404, body size limit.
-- [ ] Integration test for the WebSocket handshake and event fan-out.
-- [ ] Webhook delivery test against a local receiver, including signature
-      verification and backoff.
-- [ ] Crash-recovery test: kill the process mid-send and confirm the message
-      lands in `SEND_OUTCOME_UNKNOWN`, not `QUEUED`.
-- [ ] Room migration test scaffolding before the first schema change.
+- [x] Integration test for the embedded server against a real socket: routing,
+      auth, scope rejection, 405 and 404, body size limit (`EmbeddedServerTest`).
+- [x] Integration test for the WebSocket handshake and event fan-out.
+- [x] Webhook delivery test against a local receiver, including signature
+      verification and backoff (`WebhookTest`).
+- [ ] Crash-recovery test on a device: kill the process mid-send and confirm the
+      message lands in `SEND_OUTCOME_UNKNOWN`, not `QUEUED`.
+- [x] Room migration scaffolding: schema v2 exported, `MIGRATION_1_2` written.
+- [ ] Execute `MIGRATION_1_2` against a real v1 database (instrumented test).
 
 ## 0.3 — Default dialer (optional, heavy)
 
 Only if it can be done honestly:
 
-- [ ] Register an `InCallService` behind the default-dialer role.
-- [ ] Implement answer / reject / hangup / hold / DTMF and make the `501`
-      endpoints real.
+- [x] Register an `InCallService` behind the default-dialer role.
+- [x] Implement answer / reject / hangup / hold / resume / DTMF; the endpoints
+      become real when the role is held.
+- [x] Keep the endpoints returning `501 capability_unsupported` when the role is
+      not held.
+- [ ] Verify the whole flow on a physical phone (`REAL_DEVICE_TEST_PLAN.md`).
 - [ ] Populate call history from `CallLog` where permission is granted.
-- [ ] Keep the endpoints returning `501` when the role is not held.
 
-This is a large change and it changes the app's permission profile. It will not
-be rushed.
+Code-complete, hardware-unproven.
 
 ## 0.4 — Usability
 
-- [ ] Contacts screen backed by `ContactsContract` with the existing
+- [x] Contacts screen backed by `ContactsContract` with the existing
       `contacts:read` / `contacts:write` scopes.
+- [x] Backup and restore of settings and the queue (encrypted, secrets excluded;
+      API only).
 - [ ] Automation rules UI over the existing rule table (keyword → forward,
       auto-reply, webhook).
-- [ ] Backup and restore of settings and the queue (no message bodies by
-      default).
+- [ ] Backup/restore and recordings screens.
 - [ ] Accessibility pass: TalkBack labels on every control, contrast audit.
+
+## 0.5 — Transport security
+
+- [ ] Optional TLS on the embedded server with a user-supplied certificate, or
+      an explicit, visible warning that LAN mode is cleartext
+      (`SECURITY_AUDIT.md` S-1).
 
 ## 1.0 — Stability promise
 

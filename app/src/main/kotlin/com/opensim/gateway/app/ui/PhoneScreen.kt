@@ -39,13 +39,21 @@ import kotlinx.coroutines.launch
  * include, so the screen says so instead of offering dead buttons.
  */
 @Composable
-fun PhoneScreen(container: AppContainer) {
-    var number by remember { mutableStateOf("") }
+fun PhoneScreen(
+    container: AppContainer,
+    initialNumber: String? = null,
+    onConsumed: () -> Unit = {},
+) {
+    var number by remember { mutableStateOf(initialNumber.orEmpty()) }
     var message by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     var history by remember { mutableStateOf<List<CallEntity>>(emptyList()) }
 
-    androidx.compose.runtime.LaunchedEffect(Unit) {
+    androidx.compose.runtime.LaunchedEffect(initialNumber) {
+        if (initialNumber != null) {
+            number = initialNumber
+            onConsumed()
+        }
         history = container.database.telephony().calls(50, 0)
     }
 
@@ -80,7 +88,12 @@ fun PhoneScreen(container: AppContainer) {
             Column(Modifier.padding(12.dp)) {
                 Text(stringResource(R.string.phone_history), style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "In-call controls (answer, hold, hang up) require the default dialer role and are not available in this build.",
+                    if (com.opensim.gateway.app.telephony.CallRegistry.isAvailable) {
+                        "Answer, hold, resume, hang up and DTMF are available through the in-call screen."
+                    } else {
+                        "In-call controls need the default dialer role. Grant it in Android settings; until then " +
+                            "the API returns 501 capability_unsupported instead of pretending."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

@@ -14,10 +14,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-private class FakeClock(var current: Long = 1_000_000L) : GatewayClock {
-    override fun now(): Long = current
-}
-
 private val smsPrincipal = AuthenticatedPrincipal(
     clientId = "client-1",
     clientName = "Test client",

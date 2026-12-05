@@ -7,6 +7,65 @@ follow [Semantic Versioning](https://semver.org/).
 
 Nothing yet.
 
+## [1.1.0] — 2026-12-05
+
+Audit and hardening round. No device testing yet: see `TEST_REPORT.md`.
+
+### Added
+
+- `InCallService` (`OpenSimInCallService`) with a real `CallRegistry`, an in-call
+  screen, hold/resume/DTMF and an incoming-call notification with a
+  full-screen intent. Returns `501 capability_unsupported` when the dialer role
+  is not held.
+- Call history recording, call events, and `tel:` / `ACTION_DIAL` handling in
+  the app.
+- Message templates (`message_templates`, schema v2 + `MIGRATION_1_2`), with
+  `template_id`/`variables` on `/sms/send` and CRUD at `/sms/templates`.
+- Automation engine (reply / forward / publish_event) with conditions, priority,
+  per-rule hourly limits and a run log.
+- Encrypted backup: AES-256-GCM + PBKDF2, `OSGB1` envelope, `/backup/export` and
+  `/backup/restore`, secrets excluded.
+- Device diagnostics endpoint and screen; contacts screen; analytics screen.
+- Request-origin guard (`HttpGuard`): cross-site `Origin`, `null` origin and
+  DNS-rebinding `Host` are rejected; the permissive CORS header is gone.
+- Settings write allowlist; unwritable keys are reported in `rejected[]`.
+- Webhook signatures (`X-OSG-Signature`), delivery ids, replay window and SSRF
+  validation; retry backoff is unit-tested.
+- Per-scope WebSocket filtering (`requiredScopeFor`).
+- Emergency-number refusal for remote dialling.
+- SDKs: Python (`sdk/python`), JavaScript (`sdk/javascript`), PHP
+  (`sdk/php`), each with a webhook verifier; n8n node in `integrations/n8n`.
+- Integration tests over real sockets: `EmbeddedServerTest` (18) and
+  `WebhookTest` (12); policy tests `PolicyTest` (29); queue tests
+  `MessageQueueTest` (15). 103 tests total.
+- `FEATURE_MATRIX.md`, `SECURITY_AUDIT.md`, `REAL_DEVICE_TEST_PLAN.md`,
+  `RELEASE_CHECKLIST.md`, `TEST_REPORT.md`.
+- OpenAPI: 65 documented paths (was 45).
+
+### Fixed
+
+- `cancel()` and `retry()` looked up the outgoing job by message id, so
+  `POST /sms/messages/{id}/cancel` always answered 404. Found by the new queue
+  tests.
+- `callCapablePhoneAccounts` was read without a `READ_PHONE_STATE` check. Found
+  by `lintDebug`.
+- Handler exceptions no longer return internal text to the client.
+
+### Changed
+
+- `:gateway` now owns request authentication (`RequestAuthenticator`), so the
+  production auth path is the one under test.
+- Release build enables R8 and resource shrinking: 2.68 MiB APK.
+
+### Known limitations
+
+- Still no device testing; the in-call features are code-complete but unproven
+  on hardware.
+- The embedded server is HTTP-only; LAN mode is cleartext (`SECURITY_AUDIT.md`
+  S-1).
+- MMS, RCS, two-sided call recording, SIP/VoIP media and the GSM↔SIP bridge
+  remain unimplemented or unsupported.
+
 ## [1.0.0] — 2026-12-05
 
 First buildable release. Read [`BUILD_STATUS.md`](BUILD_STATUS.md) before

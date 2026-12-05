@@ -178,6 +178,23 @@ data class AutomationRunEntity(
     val createdAt: Long,
 )
 
+/**
+ * A reusable message body with `{{placeholders}}`.
+ *
+ * Templates are gateway metadata: they exist so the app, the web panel and API
+ * clients send the same wording. They are never sent automatically.
+ */
+@Entity(tableName = "message_templates", indices = [Index("name"), Index("createdAt")])
+data class MessageTemplateEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val body: String,
+    val category: String? = null,
+    val usageCount: Int = 0,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
 @Entity(tableName = "settings")
 data class SettingEntity(
     @PrimaryKey val key: String,

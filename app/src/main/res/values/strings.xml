@@ -65,12 +65,19 @@
     <string name="settings_theme">Theme</string>
     <string name="settings_password">Administrator password</string>
     <string name="settings_capabilities">Device capabilities</string>
+    <string name="settings_tools">Tools</string>
+    <string name="settings_diagnostics">Diagnostics</string>
+    <string name="settings_contacts">Contacts</string>
+    <string name="settings_analytics">Local analytics</string>
     <string name="settings_about">About</string>
 
     <!-- Notifications -->
     <string name="channel_gateway">Gateway service</string>
     <string name="channel_messages">Incoming messages</string>
     <string name="channel_failures">Failed messages</string>
+    <string name="channel_calls">Calls</string>
+    <string name="notification_incoming_call">Incoming call from %1$s</string>
+    <string name="notification_incoming_call_text">Tap to open the in-call screen</string>
     <string name="notification_service_title">OpenSIM Gateway is running</string>
     <string name="notification_service_text">Local server: %1$s</string>
 

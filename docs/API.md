@@ -278,16 +278,91 @@ web session, and invalidates all existing sessions.
 
 ## Webhooks
 
-Webhooks are configured through settings and delivered with:
+| Method | Path | Scope |
+| --- | --- | --- |
+| GET | `/webhooks` | `webhooks:manage` |
+| POST | `/webhooks` | `webhooks:manage` |
+| PATCH | `/webhooks/{id}` | `webhooks:manage` |
+| DELETE | `/webhooks/{id}` | `webhooks:manage` |
+| POST | `/webhooks/{id}/test` | `webhooks:manage` |
+| GET | `/webhooks/attempts` | `webhooks:manage` |
+
+Each delivery carries:
 
 ```
 X-OSG-Signature: t=<unix-seconds>,v1=<hex hmac-sha256>
+X-OSG-Delivery:  <unique delivery id>
+X-OSG-Event:     <event type, e.g. sms.received>
+X-OSG-Timestamp: <same value as t>
 ```
 
-The signed payload is `"<t>." + rawBody`. Verify it with the shared secret before
-trusting anything in the body. URLs must be `https` (http is only allowed for
-loopback in development) and are rejected when they resolve to loopback, private
-or link-local addresses.
+The signed payload is `"<t>." + rawBody`. Verify it with the shared secret, then
+reject a timestamp older than 300 s (replay window) and remember
+`X-OSG-Delivery` so a retry is not processed twice. The verifier is implemented
+once per SDK (`sdk/python`, `sdk/javascript`, `sdk/php`). URLs must be `https`
+(http is only allowed for loopback in development) and are rejected when they
+resolve to loopback, private or link-local addresses; redirects are not followed.
 
-Retries use exponential backoff and stop after the configured attempt count; the
-attempt log is visible in the panel. Delivery never blocks the SMS pipeline.
+Retries use exponential backoff (30 s → 2 min → 10 min → 1 h, max 5 attempts);
+the attempt log is visible at `/webhooks/attempts`. Delivery never blocks the SMS
+pipeline.
+
+## Templates
+
+| Method | Path | Scope |
+| --- | --- | --- |
+| GET | `/sms/templates` | `sms:read` |
+| POST | `/sms/templates` | `sms:manage` |
+| PATCH | `/sms/templates/{id}` | `sms:manage` |
+| DELETE | `/sms/templates/{id}` | `sms:manage` |
+
+Send with a template by passing `template_id` and a `variables` object to
+`POST /sms/send`. Unknown placeholders are left visible in the rendered message
+rather than silently emptied.
+
+## Contacts
+
+| Method | Path | Scope |
+| --- | --- | --- |
+| GET | `/contacts` | `contacts:read` |
+| GET | `/contacts/{id}` | `contacts:read` |
+| GET | `/contacts/export` | `contacts:read` (CSV) |
+| POST | `/contacts` | `contacts:write` |
+| PATCH | `/contacts/{id}` | `contacts:write` |
+| DELETE | `/contacts/{id}` | `contacts:write` |
+| POST | `/contacts/import` | `contacts:write` — returns `501 capability_unsupported` |
+
+Bulk import is refused on purpose: partial writes to the shared address book
+cannot be rolled back.
+
+## Automations
+
+| Method | Path | Scope |
+| --- | --- | --- |
+| GET | `/automations` | `automations:manage` |
+| POST | `/automations` | `automations:manage` |
+| PATCH | `/automations/{id}` | `automations:manage` |
+| DELETE | `/automations/{id}` | `automations:manage` |
+| GET | `/automations/{id}/executions` | `automations:manage` |
+
+A rule is `{name, trigger, conditions, actions, enabled, priority,
+rate_limit_per_hour}`. Actions are `reply`, `forward` and `publish_event`; every
+rule is bounded by its hourly limit and every run is recorded.
+
+## Diagnostics, backup, statistics
+
+| Method | Path | Scope |
+| --- | --- | --- |
+| GET | `/device/diagnostics` | `device:read` |
+| POST | `/backup/export` | `admin` |
+| POST | `/backup/restore` | `admin` |
+| GET | `/statistics/overview` | `device:read` |
+| GET | `/statistics/sms` | `sms:read` |
+| GET | `/statistics/calls` | `calls:read` |
+| GET | `/statistics/sims` | `device:read` |
+
+`POST /backup/export` takes `{"passphrase": "…"}` (at least 8 characters) and
+returns `{format, size_bytes, created_at, payload_base64}`. The payload is an
+AES-256-GCM `OSGB1` envelope keyed by PBKDF2-SHA256; API-key digests, the admin
+password hash and webhook secrets are not included. Restore takes the same
+`payload_base64` back; a wrong passphrase or a modified byte fails closed.

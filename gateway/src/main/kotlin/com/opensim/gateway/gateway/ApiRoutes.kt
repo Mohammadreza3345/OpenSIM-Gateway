@@ -184,7 +184,8 @@ fun buildApiRouter(
     router.post("/sms/send", setOf(Scope.SMS_SEND)) { request ->
         val json = request.bodyJson() ?: return@post badRequest("A JSON body is required.")
         val to = json.string("to") ?: return@post badRequest("to is required.")
-        val message = json.string("message") ?: return@post badRequest("message is required.")
+        val message = resolveMessageBody(json, services)
+            ?: return@post badRequest("message or template_id is required.")
         val sim = resolveSim(json, services)
         if (sim.error != null) return@post fail(sim.error)
         when (val result = services.queue.enqueue(
@@ -380,7 +381,7 @@ fun buildApiRouter(
         }
         val json = request.bodyJson() ?: return@post badRequest("A JSON body is required.")
         val to = json.string("to") ?: return@post badRequest("to is required.")
-        if (isEmergencyNumber(to)) {
+        if (EmergencyNumbers.isEmergency(to)) {
             return@post fail(
                 ApiError(
                     code = "emergency_call_blocked",
@@ -550,17 +551,80 @@ fun buildApiRouter(
 
     router.patch("/settings", setOf(Scope.SETTINGS_MANAGE)) { request ->
         val json = request.bodyJson() ?: return@patch badRequest("A JSON body is required.")
-        val denied = setOf(
-            MessageQueueService.KEY_OPTOUT_LIST,
-        )
         val updated = mutableListOf<String>()
+        val rejected = mutableListOf<kotlinx.serialization.json.JsonObject>()
         json.entries.forEach { (key, value) ->
-            if (denied.contains(key)) return@forEach
             val text = runCatching { value.toString().trim('"') }.getOrDefault("")
+            val error = SettingsPolicy.validate(key, text)
+            if (error != null) {
+                rejected += buildJsonObject {
+                    put("key", key)
+                    put("reason", error)
+                }
+                return@forEach
+            }
             db.settings().put(com.opensim.gateway.core.database.SettingEntity(key, text, clock.now()))
             updated += key
         }
-        ok(buildJsonObject { put("updated", kotlinx.serialization.json.JsonArray(updated.map { kotlinx.serialization.json.JsonPrimitive(it) })) })
+        if (updated.isEmpty() && rejected.isNotEmpty()) {
+            return@patch fail(ApiError.validation("No setting was accepted. See rejected[].", field = "settings"))
+        }
+        ok(
+            buildJsonObject {
+                put("updated", kotlinx.serialization.json.JsonArray(updated.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+                put("rejected", kotlinx.serialization.json.JsonArray(rejected))
+            },
+        )
+    }
+
+    // ---------------------------------------------------------- diagnostics
+    router.get("/device/diagnostics", setOf(Scope.DEVICE_READ)) {
+        val snapshot = services.device.snapshot()
+        val c = services.device.capabilities()
+        val info = services.serverInfo()
+        val messageCount = runCatching { db.messages().countAll() }.getOrDefault(0)
+        val failedSends = runCatching {
+            db.messages().countByStatus(MessageStatus.FAILED.name) +
+                db.messages().countByStatus(MessageStatus.SEND_OUTCOME_UNKNOWN.name)
+        }.getOrDefault(0)
+        val hooks = runCatching { db.gateway().webhooks() }.getOrDefault(emptyList())
+        val hookFailures = runCatching { db.gateway().recentAttempts(200).count { !it.success } }.getOrDefault(0)
+        val templates = runCatching { db.templates().count() }.getOrDefault(0)
+        ok(
+            buildJsonObject {
+                put("app_version", snapshot.appVersion)
+                put("android_version", snapshot.androidVersion)
+                put("model", snapshot.model)
+                put("battery_percent", snapshot.batteryPercent)
+                put("is_charging", snapshot.isCharging)
+                put("network_type", snapshot.networkType)
+                put("network_connected", snapshot.isNetworkConnected)
+                put("thermal_status", snapshot.thermalStatus)
+                put("battery_optimization_ignored", snapshot.isIgnoringBatteryOptimizations)
+                put("storage_free_bytes", snapshot.storageFreeBytes)
+                put("storage_total_bytes", snapshot.storageTotalBytes)
+                put("default_sms_app", c.isDefaultSmsApp)
+                put("default_dialer", c.isDefaultDialer)
+                put("can_send_sms", c.canSendSms)
+                put("can_read_sms", c.canReadSms)
+                put("sim_count", c.simCount)
+                put("server_running", info.startedAt > 0)
+                put("server_bind", "${info.host}:${info.port}")
+                put("local_network_exposed", info.localNetworkExposed)
+                put("requests_served", info.requestCount)
+                put("websocket_connections", info.activeConnections)
+                put("queue_depth", services.queue.queueDepth())
+                put("queue_paused", services.queue.isQueuePaused())
+                put("messages_stored", messageCount)
+                put("messages_failed", failedSends)
+                put("templates", templates)
+                put("webhooks", hooks.size)
+                put("webhook_failures", hookFailures)
+                put("call_recording_supported", c.canRecordCellularCalls)
+                put("sip_supported", c.sipSupported)
+                put("gsm_to_sip_bridge_supported", c.gsmToSipBridgeSupported)
+            },
+        )
     }
 
     router.get("/audit", setOf(Scope.ADMIN)) { request ->
@@ -636,34 +700,22 @@ fun buildApiRouter(
 }
 
 /** Reads `sim.slot` or `sim.subscription_id` and maps it to a subscription id. */
-data class ResolvedSim(val value: Int?, val error: ApiError? = null)
+fun resolveSim(json: JsonObject, services: ApiServices): ResolvedSim =
+    SimResolver.resolve(json, services.device.sims())
 
-fun resolveSim(json: JsonObject, services: ApiServices): ResolvedSim {
-    val sim = json.obj("sim") ?: return ResolvedSim(null)
-    val subscriptionId = sim.int("subscription_id")
-    if (subscriptionId != null) {
-        val exists = services.device.sims().any { it.subscriptionId == subscriptionId }
-        return if (exists) {
-            ResolvedSim(subscriptionId)
-        } else {
-            ResolvedSim(
-                null,
-                ApiError(code = "sim_unavailable", message = "The requested SIM is not active.", httpStatus = 409),
-            )
-        }
-    }
-    val slot = sim.int("slot") ?: return ResolvedSim(null)
-    val match = services.device.sims().firstOrNull { it.slotIndex == slot }
-        ?: return ResolvedSim(
-            null,
-            ApiError(code = "sim_unavailable", message = "No SIM is present in slot $slot.", httpStatus = 409),
-        )
-    return ResolvedSim(match.subscriptionId)
-}
-
-private fun isEmergencyNumber(address: String): Boolean {
-    val digits = address.filter { it.isDigit() }
-    return digits == "112" || digits == "110" || digits == "911" || digits == "115" || digits == "125"
+/**
+ * Resolves the outgoing body either from `message` or from a stored template
+ * rendered with `variables`. Returns null when neither is present.
+ */
+private suspend fun resolveMessageBody(json: JsonObject, services: ApiServices): String? {
+    json.string("message")?.let { return it }
+    val templateId = json.string("template_id") ?: return null
+    val template = services.database.templates().find(templateId) ?: return null
+    val variables = json.obj("variables")?.entries?.associate { (key, value) ->
+        key to value.toString().trim('"')
+    }.orEmpty()
+    services.database.templates().incrementUsage(templateId, services.clock.now())
+    return TemplateRenderer.render(template.body, variables)
 }
 
 private fun sessionToken(request: HttpRequestContext): String? {

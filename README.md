@@ -21,18 +21,56 @@ and no root for its core features.
 > [`INSTALLATION_GUIDE.md`](INSTALLATION_GUIDE.md). Permission surface:
 > [`PERMISSION_AUDIT.md`](PERMISSION_AUDIT.md).
 
-## Download
+## Download APK
+
+**[Download OpenSIM Gateway v0.1.0-alpha →](https://github.com/Mohammadreza3345/OpenSIM-Gateway/releases/tag/v0.1.0-alpha)**
+
+This is the first **experimental alpha pre-release**. It is signed with the Android
+**debug** key, it is `debuggable`, and it has never run on physical telephony
+hardware. **Do not use it as your primary messaging or calling application.**
 
 | File | Status |
 | --- | --- |
-| `OpenSIM-Gateway-v0.1.0-alpha-debug.apk` | Test build signed with the Android **debug** key. Installable; `debuggable`, so do not use it with real data. |
-| `OpenSIM-Gateway-v0.1.0-alpha-release.apk` | **Not published.** The release variant is built unsigned until the repository owner approves a signing configuration; an unsigned APK is not installable. |
-| `SHA256SUMS.txt` | Checksums for the files above. Verify with `sha256sum -c SHA256SUMS.txt`. |
+| `OpenSIM-Gateway-v0.1.0-alpha-debug.apk` | Test build, signed with the Android debug key, installable. 60,250,988 bytes. |
+| `SHA256SUMS.txt` | SHA-256 checksum for the APK. |
+| `RELEASE_NOTES.md`, `INSTALLATION_GUIDE.md` | Attached to the release and in this repository. |
+| `…-release.apk` | **Not published.** The release variant is built unsigned until the owner approves production signing; an unsigned APK is not installable. |
 
-There are no GitHub Releases yet. CI uploads the debug APK and checksums as
-workflow artifacts; a tag (`v*`) creates a **draft** release that a human must
-review and publish. See [`RELEASE_NOTES.md`](RELEASE_NOTES.md) and
-[`INSTALLATION_GUIDE.md`](INSTALLATION_GUIDE.md).
+### Install
+
+- **Minimum Android version: Android 10 (API 29).** `targetSdk 35`.
+- Real SMS/calls need a phone with a SIM; a Wi-Fi-only tablet works in Sandbox Mode.
+- Download the APK on the device, allow "install unknown apps" for your file
+  manager, and open the file — or install over USB:
+
+```bash
+adb install -r OpenSIM-Gateway-v0.1.0-alpha-debug.apk
+```
+
+On first launch, complete onboarding and turn on **Sandbox Mode** in Settings.
+Sandbox Mode records synthetic messages and calls without a SIM, SMS permission or
+any default-app role, so it is the safe way to try the API and web panel.
+
+### Verify the download
+
+```bash
+shasum -a 256 -c SHA256SUMS.txt      # macOS
+sha256sum -c SHA256SUMS.txt        # Linux
+```
+
+The APK must report:
+
+```
+99ab865f15478f95d3f60b943830dcc75986d41db1bac5cdc1979447370a62e3
+```
+
+### Known limitations
+
+- No physical-device validation: SMS, calls, TLS and Keystore behaviour are unverified on hardware.
+- MMS, SIP/VoIP media, cellular call recording and GSM→SIP bridging are unsupported and reported as such.
+- The debug APK exposes its data to anyone with `run-as` access to the unlocked device.
+- The database is not encrypted at rest (encrypted backups are).
+- See [`RELEASE_NOTES.md`](RELEASE_NOTES.md) for the full list.
 
 ---
 

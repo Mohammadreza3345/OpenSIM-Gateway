@@ -144,7 +144,7 @@ Full steps, TLS import, troubleshooting and uninstall: [`INSTALLATION_GUIDE.md`]
 ## Verification performed for this build
 
 - `:app:assembleDebug`, `testDebugUnitTest`, `:app:lintDebug`, `:app:assembleRelease` — all pass.
-- Unit tests: **111 tests in 13 suites, 0 failures** (gateway, core and telephony modules).
+- Unit tests: **111 tests in 11 suites, 0 failures** (gateway and core modules).
 - Lint: **0 errors, 73 warnings** (all dependency version advisories).
 - `apksigner verify`: valid **v2** signature, `C=US, O=Android, CN=Android Debug`,
   certificate SHA-256 `e54382e4…24ff08ce`. Installable.

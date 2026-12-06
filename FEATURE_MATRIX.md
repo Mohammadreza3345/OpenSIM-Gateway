@@ -77,7 +77,10 @@ Every row is classified with exactly one of:
 | Contacts list / import / export | `FULLY_IMPLEMENTED` | `/contacts*` + `ContactsScreen` (read-only list). |
 | Web panel bundled in the APK | `FULLY_IMPLEMENTED` (code) | Served from assets, no CDN and no external hosting. **Not device-verified.** |
 | Background `dataSync` service | `PARTIALLY_IMPLEMENTED` | `START_STICKY` plus boot receiver; OEM battery managers may still kill it. **Not device-verified.** |
-| HTTPS / TLS on the embedded server | `NOT_IMPLEMENTED` | Plain HTTP. See `SECURITY_AUDIT.md` finding **S-1**. |
+| HTTPS / TLS on the embedded server | `FULLY_IMPLEMENTED` | Owner-supplied PKCS#12 via `TlsSupport` + `makeSecure()`; TLS 1.2/1.3; fingerprint shown to the owner. `TlsServerTest` (6 tests). Plaintext LAN binding is refused by default (`tls_required`). |
+| Sandbox Mode | `FULLY_IMPLEMENTED` | `SANDBOXED` messages and `SANDBOX` calls, persistent banner, `"sandbox"` in API responses. `MessageQueueTest.sandbox*` (2 tests). |
+| Per-client send throttle | `FULLY_IMPLEMENTED` | `SendThrottle` on `/sms/send` and `/sms/bulk`; returns 429 with `retry_after_seconds`. |
+| Sanitized diagnostics export | `FULLY_IMPLEMENTED` | `DiagnosticReport` excludes message bodies, numbers, contacts, keys, webhook URLs and TLS secrets. |
 | Remote relay / cloud tunnel | `NOT_IMPLEMENTED` | Deliberately absent: no third-party account, no data leaves the phone. |
 | Python / JavaScript / PHP SDK | `FULLY_IMPLEMENTED` | `sdk/python`, `sdk/javascript`, `sdk/php` — thin clients plus a webhook signature verifier. |
 | n8n integration | `FULLY_IMPLEMENTED` (code) | `integrations/n8n` node with operations and credential definition. |
@@ -87,7 +90,7 @@ Every row is classified with exactly one of:
 | Feature | Class | Evidence |
 | --- | --- | --- |
 | Compose + Material 3, light / dark / system theme | `FULLY_IMPLEMENTED` | `build-verified` |
-| Onboarding, permissions, roles, password setup | `FULLY_IMPLEMENTED` | `build-verified` |
+| Onboarding, permissions, roles, password setup | `FULLY_IMPLEMENTED` | Permissions are optional and skippable; `PERMISSION_AUDIT.md` |
 | Home, messages, dialer, gateway, settings | `FULLY_IMPLEMENTED` | `build-verified` |
 | In-call screen | `FULLY_IMPLEMENTED` (code) | Requires default-dialer role; not device-tested |
 | Diagnostics / contacts / analytics sub-screens | `FULLY_IMPLEMENTED` | `build-verified` |

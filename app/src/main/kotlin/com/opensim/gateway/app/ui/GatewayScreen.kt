@@ -85,6 +85,16 @@ fun GatewayScreen(container: AppContainer) {
                     Switch(checked = allowLan, onCheckedChange = { allowLan = it })
                 }
                 Text(
+                    "LAN access requires a TLS certificate unless you explicitly allow plaintext " +
+                        "in Settings. Loopback HTTP is unaffected.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                val tls = container.tlsStatus()
+                Text(
+                    if (tls.enabled) "HTTPS ready (${tls.fingerprintSha256?.take(23)}…)" else "HTTPS: not configured",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
                     "Changing these settings takes effect the next time the server starts.",
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -93,6 +103,14 @@ fun GatewayScreen(container: AppContainer) {
                         scope.launch {
                             container.putSetting(AppContainer.KEY_PORT, port)
                             container.putSetting(AppContainer.KEY_ALLOW_LAN, allowLan.toString())
+                            val tls = container.tlsStatus()
+                            if (allowLan && !tls.enabled && !container.allowInsecureLan()) {
+                                if (running) GatewayForegroundService.stop(context)
+                                message = "LAN access is off: add a TLS certificate in Settings, or allow plaintext " +
+                                    "LAN explicitly. The server stays on loopback."
+                                reload()
+                                return@launch
+                            }
                             if (running) GatewayForegroundService.stop(context)
                             GatewayForegroundService.start(context)
                             message = "Server settings saved."

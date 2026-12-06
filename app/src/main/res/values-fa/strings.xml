@@ -76,4 +76,7 @@
     <string name="error_not_supported">در این دستگاه پشتیبانی نمی‌شود</string>
     <string name="capability_recording">ضبط دوطرفهٔ تماس سلولی با APIهای عمومی اندروید روی این دستگاه ممکن نیست.</string>
     <string name="capability_sip">تماس SIP هنوز همراه برنامه ارائه نشده و این محدودیت صادقانه گزارش می‌شود.</string>
+    <string name="settings_sandbox">حالت آزمایشی (Sandbox)</string>
+    <string name="settings_sandbox_explainer">به‌جای ارسال واقعی، پیام و تماس‌های آزمایشی و برچسب‌خورده ثبت می‌کند. بدون سیم‌کارت، مجوز پیامک یا نقش پیش‌فرض کار می‌کند و API، پنل و وب‌هوک قابل آزمایش می‌مانند.</string>
+    <string name="sandbox_banner">حالت آزمایشی — هیچ پیامک یا تماس واقعی ارسال نمی‌شود</string>
 </resources>

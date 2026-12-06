@@ -25,9 +25,15 @@ object HttpGuard {
      * @param headers lower-cased request headers
      * @param port the port this server is bound to
      * @param loopbackOnly true when the server only listens on loopback
+     * @param secure true when the server speaks TLS, so only https origins match
      * @return a client-safe rejection reason, or null when the request may proceed
      */
-    fun rejectReason(headers: Map<String, String>, port: Int, loopbackOnly: Boolean): String? {
+    fun rejectReason(
+        headers: Map<String, String>,
+        port: Int,
+        loopbackOnly: Boolean,
+        secure: Boolean = false,
+    ): String? {
         val hostHeader = headers["host"]?.trim().orEmpty()
         if (hostHeader.isEmpty()) return "A Host header is required."
         val host = hostName(hostHeader)
@@ -38,7 +44,8 @@ object HttpGuard {
         val origin = headers["origin"]?.trim() ?: return null
         if (origin.equals("null", ignoreCase = true)) return "Null origins are not allowed."
         val parsed = runCatching { URI(origin) }.getOrNull() ?: return "The Origin header is malformed."
-        if (!parsed.scheme.equals("http", ignoreCase = true)) return "This origin is not allowed."
+        val expectedScheme = if (secure) "https" else "http"
+        if (!parsed.scheme.equals(expectedScheme, ignoreCase = true)) return "This origin is not allowed."
         val originHost = parsed.host?.lowercase() ?: return "This origin is not allowed."
         val allowed = if (loopbackOnly) LOOPBACK else LOOPBACK + host
         if (originHost !in allowed) return "This origin is not allowed."

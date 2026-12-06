@@ -82,17 +82,21 @@ repeated on the release candidate.
 - [ ] Tag `vX.Y.Z`; publish SHA-256 of the APK/AAB
 - [ ] Keep the mapping file (`app/build/outputs/mapping/release/mapping.txt`)
       for crash de-obfuscation, out of the repository
-- [ ] Open the issues this round deferred: TLS (S-1), instrumented Room tests,
-      accessibility pass, backup/restore UI, recordings screen
+- [ ] Open the issues this round deferred: instrumented Room test execution,
+      accessibility pass, backup/restore UI, recordings screen, SQLCipher evaluation
 
 ---
 
 ## Blocking items (do not ship without these)
 
 1. **Signing.** An unsigned APK cannot be installed on a real user's phone.
+   Produce the release APK only with an owner-approved key outside the repo and
+   verify it with `apksigner verify --print-certs` (see `INSTALLATION_GUIDE.md`).
 2. **Device pass.** The `InCallService`, the incoming-call notification, the
-   `SMS_DELIVER` receiver and the foreground service have never run on hardware.
-3. **Migration execution.** `MIGRATION_1_2` is compiled but never run against a
-   v1 database; a failed migration on upgrade would be data loss.
-4. **S-1 decision.** Either TLS or an explicit, visible warning about cleartext
-   LAN traffic.
+   `SMS_DELIVER` receiver, the foreground service, the Android Keystore and a TLS
+   handshake have never run on hardware.
+3. **Migration execution.** `MigrationTest` compiles but has not been run; a
+   failed migration on upgrade would be data loss. `DEVICE_TEST_REQUIRED`.
+4. **TLS decision per deployment.** LAN mode now requires a certificate. Verify
+   the fingerprint shown in Settings matches the client's trust store before
+   exposing the port beyond loopback.

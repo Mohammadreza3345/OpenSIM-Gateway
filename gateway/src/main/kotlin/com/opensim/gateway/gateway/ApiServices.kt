@@ -9,6 +9,12 @@ data class ServerRuntimeInfo(
     val localNetworkExposed: Boolean,
     val activeConnections: Int,
     val requestCount: Long,
+    /** True only when the bound socket speaks TLS. */
+    val tlsEnabled: Boolean = false,
+    /** SHA-256 of the served certificate when [tlsEnabled]. */
+    val tlsFingerprint: String? = null,
+    /** Sandbox Mode is on: no message or call leaves the device. */
+    val sandbox: Boolean = false,
 )
 
 /**

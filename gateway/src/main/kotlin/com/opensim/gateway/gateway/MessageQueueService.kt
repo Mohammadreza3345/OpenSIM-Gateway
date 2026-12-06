@@ -36,9 +36,16 @@ class MessageQueueService(
     private val transport: SmsTransport,
     private val events: EventPublisher,
     private val clock: GatewayClock,
+    /** Sandbox Mode: when true, nothing is ever handed to the radio. */
+    private val sandboxEnabled: () -> Boolean = { false },
 ) {
 
-    data class Accepted(val messageId: String, val status: MessageStatus, val segments: Int)
+    data class Accepted(
+        val messageId: String,
+        val status: MessageStatus,
+        val segments: Int,
+        val sandbox: Boolean = false,
+    )
 
     suspend fun enqueue(
         to: String,
@@ -54,7 +61,10 @@ class MessageQueueService(
         if (body.length > MAX_BODY_CHARS) {
             return ApiResult.Failure(ApiError.validation("Message exceeds $MAX_BODY_CHARS characters.", "message"))
         }
-        if (!transport.canSend()) {
+        val sandbox = sandboxEnabled()
+        // Sandbox Mode exists so a tablet without SMS permission or a SIM can
+        // exercise the API. It still never reports a real send.
+        if (!sandbox && !transport.canSend()) {
             return ApiResult.Failure(
                 ApiError(code = "permission_denied", message = "SEND_SMS permission is not granted.", httpStatus = 403),
             )
@@ -76,7 +86,7 @@ class MessageQueueService(
                 )
             }
         }
-        if (scheduledAt == null) {
+        if (!sandbox && scheduledAt == null) {
             val limitError = checkSendingLimits()
             if (limitError != null) return ApiResult.Failure(limitError)
         }
@@ -84,7 +94,11 @@ class MessageQueueService(
         val now = clock.now()
         val messageId = Ids.newId("sms")
         val segments = transport.estimateSegments(body)
-        val status = if (scheduledAt != null) MessageStatus.SCHEDULED else MessageStatus.QUEUED
+        val status = when {
+            sandbox -> MessageStatus.SANDBOXED
+            scheduledAt != null -> MessageStatus.SCHEDULED
+            else -> MessageStatus.QUEUED
+        }
 
         val conversation = upsertConversation(normalized, body, now)
         messages.upsert(
@@ -102,7 +116,19 @@ class MessageQueueService(
                 isRead = true,
             ),
         )
-        if (scheduledAt != null) {
+        if (sandbox) {
+            // No schedule row and no outgoing job: a sandbox message can never
+            // be released into the real queue by the foreground service.
+            events.publish(
+                type = com.opensim.gateway.core.models.GatewayEventType.SMS_QUEUED,
+                payload = mapOf(
+                    "message_id" to messageId,
+                    "status" to status.name,
+                    "segments" to segments.toString(),
+                    "sandbox" to "true",
+                ),
+            )
+        } else if (scheduledAt != null) {
             scheduled.upsert(
                 ScheduledMessageEntity(
                     id = Ids.newId("sch"),
@@ -151,7 +177,7 @@ class MessageQueueService(
             )
         }
         settings.put(SettingEntity(KEY_LAST_SEND_AT, now.toString(), now))
-        return ApiResult.Success(Accepted(messageId, status, segments))
+        return ApiResult.Success(Accepted(messageId, status, segments, sandbox))
     }
 
     /**
@@ -352,9 +378,21 @@ class MessageQueueService(
     }
 
     suspend fun retry(messageId: String): ApiResult<Unit> {
-        val job = jobs.findByMessageId(messageId)
-            ?: jobs.findById(messageId)
-            ?: return ApiResult.Failure(ApiError.notFound("Message"))
+        val job = jobs.findByMessageId(messageId) ?: jobs.findById(messageId)
+        if (job == null) {
+            // Sandbox rows never create a job, so they are found by message id.
+            if (messages.findById(messageId)?.status == MessageStatus.SANDBOXED.name) {
+                return ApiResult.Failure(
+                    ApiError.conflict("This message was recorded in Sandbox Mode; there is nothing to retry."),
+                )
+            }
+            return ApiResult.Failure(ApiError.notFound("Message"))
+        }
+        if (job.status == MessageStatus.SANDBOXED.name) {
+            return ApiResult.Failure(
+                ApiError.conflict("This message was recorded in Sandbox Mode; there is nothing to retry."),
+            )
+        }
         if (job.status == MessageStatus.SEND_OUTCOME_UNKNOWN.name) {
             return ApiResult.Failure(
                 ApiError.conflict(

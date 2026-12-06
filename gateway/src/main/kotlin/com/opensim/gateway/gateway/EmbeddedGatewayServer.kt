@@ -22,6 +22,10 @@ data class ServerConfig(
     val allowLocalNetwork: Boolean = false,
     val maxBodyBytes: Long = 256 * 1024,
     val requireApiKeyForLocalhost: Boolean = true,
+    /** Owner-supplied certificate; null means plaintext loopback-only HTTP. */
+    val tls: TlsMaterial? = null,
+    /** App-only override that permits plaintext on the LAN. Off by default. */
+    val allowInsecureLan: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_HOST = "127.0.0.1"
@@ -57,8 +61,22 @@ class EmbeddedGatewayServer(
     val boundAddress: String get() = "${config.host}:${config.port}"
     val isRunning: Boolean get() = wasStarted()
 
+    /** True only when the socket actually speaks TLS. */
+    val secure: Boolean get() = config.tls != null
+
+    /** SHA-256 fingerprint of the certificate in use, when TLS is enabled. */
+    val tlsFingerprint: String? = config.tls?.let { material ->
+        runCatching { TlsSupport.describe(material).fingerprintSha256 }.getOrNull()
+    }
+
     init {
         setAsyncRunner(NanoHTTPD.DefaultAsyncRunner())
+        val material = config.tls
+        if (material != null) {
+            // makeSecure() must be called before start(); it wraps the server
+            // socket in TLS while leaving routing untouched.
+            makeSecure(TlsSupport.serverSocketFactory(material), TlsSupport.PROTOCOLS)
+        }
     }
 
     override fun serveHttp(session: NanoHTTPD.IHTTPSession): NanoHTTPD.Response {
@@ -83,6 +101,7 @@ class EmbeddedGatewayServer(
             headers = headers,
             port = config.port,
             loopbackOnly = !config.allowLocalNetwork,
+            secure = secure,
         )
         if (rejection != null) {
             return toNano(
@@ -189,6 +208,7 @@ class EmbeddedGatewayServer(
             headers = handshakeHeaders,
             port = config.port,
             loopbackOnly = !config.allowLocalNetwork,
+            secure = secure,
         )
         if (rejected != null) {
             return object : NanoWSD.WebSocket(handshakeRequest) {

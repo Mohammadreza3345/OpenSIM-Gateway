@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -17,8 +18,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.opensim.gateway.app.AppContainer
+import com.opensim.gateway.app.DiagnosticReport
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import com.opensim.gateway.core.models.MessageStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -37,6 +42,10 @@ fun DiagnosticsScreen(container: AppContainer) {
     val capabilities = container.deviceInfo.capabilities()
     val sims = container.deviceInfo.sims()
     val info = container.runtimeInfo()
+    val tls = container.tlsStatus()
+    val context = LocalContext.current
+    val reportScope = rememberCoroutineScope()
+    var reportNotice by remember { mutableStateOf<String?>(null) }
 
     var messages by remember { mutableStateOf(0) }
     var failedMessages by remember { mutableStateOf(0) }
@@ -103,10 +112,18 @@ fun DiagnosticsScreen(container: AppContainer) {
             )
         }
 
+        Section("Sandbox")
+        Row("Sandbox Mode", if (container.isSandboxMode()) "ON — synthetic data only" else "off")
+        Row("Synthetic sends are never reported as real", "enforced")
+
         Section("Gateway server")
         Row("Running", yesNo(container.isServerRunning()))
+        Row("Foreground service", yesNo(container.isServerRunning()))
         Row("Local address", "${info.host}:${info.port}")
         Row("LAN exposed", yesNo(info.localNetworkExposed))
+        Row("HTTPS", if (info.tlsEnabled) "enabled" else "off (HTTP)")
+        Row("Certificate", info.tlsFingerprint ?: tls.fingerprintSha256 ?: "none")
+        tls.problem?.let { Row("TLS problem", it) }
         Row("WebSocket clients", info.activeConnections.toString())
         Row("Requests served", info.requestCount.toString())
 
@@ -142,6 +159,31 @@ fun DiagnosticsScreen(container: AppContainer) {
         Text(capabilities.sipLimitation.orEmpty(), style = MaterialTheme.typography.bodySmall)
         Row("GSM → SIP bridge", if (capabilities.gsmToSipBridgeSupported) "supported" else "unsupported")
         Text(capabilities.gsmToSipLimitation.orEmpty(), style = MaterialTheme.typography.bodySmall)
+
+        Section("Support report")
+        Text(
+            "The export contains hardware, permission, TLS, queue and capability state. It never " +
+                "includes message text, phone numbers, contacts, API keys or webhook URLs.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Button(
+            onClick = {
+                reportScope.launch {
+                    val report = DiagnosticReport.build(container)
+                    val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(android.content.Intent.EXTRA_SUBJECT, "OpenSIM Gateway diagnostics")
+                        putExtra(android.content.Intent.EXTRA_TEXT, report)
+                    }
+                    context.startActivity(
+                        android.content.Intent.createChooser(intent, "Share sanitized diagnostics"),
+                    )
+                    reportNotice = "Sanitized report ready to share."
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Export sanitized report") }
+        reportNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     }
 }
 

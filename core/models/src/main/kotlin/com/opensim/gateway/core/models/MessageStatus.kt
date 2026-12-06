@@ -38,10 +38,21 @@ enum class MessageStatus {
      * Automatic retry is forbidden for this state: it can duplicate an SMS.
      */
     SEND_OUTCOME_UNKNOWN,
+
+    /**
+     * Recorded in Sandbox Mode. Nothing was handed to the radio: this row exists
+     * so developers can exercise the API, panel, webhooks and automations
+     * without sending a real message. It is never rewritten to SENT/DELIVERED.
+     */
+    SANDBOXED,
     ;
 
     val isTerminal: Boolean
-        get() = this == DELIVERED || this == FAILED || this == CANCELLED
+        get() = this == DELIVERED || this == FAILED || this == CANCELLED || this == SANDBOXED
+
+    /** True when this row is synthetic test data, not a real transmission. */
+    val isSandbox: Boolean
+        get() = this == SANDBOXED
 
     /** Only these states may be re-sent automatically. */
     val isRetryable: Boolean

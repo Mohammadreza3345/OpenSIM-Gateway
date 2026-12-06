@@ -1,7 +1,8 @@
 # Build status
 
-**Last verified:** 2026-12-05, macOS (Apple Silicon), on the working tree that
-includes the gateway hardening and the integration test suite.
+**Last verified:** 2026-12-06, macOS (Apple Silicon), on the hardening working
+tree (`0.1.0-alpha`) that adds TLS, Sandbox Mode, the permission audit and the
+release pipeline.
 
 This file records what was actually executed. Nothing is claimed here that was
 not run. Details and failure analysis: [`TEST_REPORT.md`](TEST_REPORT.md).
@@ -10,15 +11,20 @@ not run. Details and failure analysis: [`TEST_REPORT.md`](TEST_REPORT.md).
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Unit + integration tests | `gradle testDebugUnitTest` | **PASS** — 103 tests, 10 suites, 0 failures |
-| Lint | `gradle :app:lintDebug` | **PASS** — 0 errors, 72 warnings |
-| Debug APK | `gradle :app:assembleDebug` | **PASS** — `app-debug.apk`, 60,310,424 B (57.5 MiB) |
-| Release APK (unsigned) | `gradle :app:assembleRelease` | **PASS** — `app-release-unsigned.apk`, 2,808,951 B (2.68 MiB) |
-| SDK syntax | `python3 -m py_compile`, `bun build` | **PASS** — Python, JS client and n8n node parse |
-| OpenAPI document | `ruby -ryaml YAML.load_file` | **PASS** — 65 paths, valid YAML |
+| Unit + integration tests | `gradle testDebugUnitTest` | **PASS** — 111 tests, 11 suites, 0 failures |
+| Lint | `gradle :app:lintDebug` | **PASS** — 0 errors, 73 warnings |
+| Debug APK | `gradle :app:assembleDebug` | **PASS** — `app-debug.apk`, 60,250,988 B (57.5 MiB) |
+| Release build | `gradle :app:assembleRelease` | **PASS** — `app-release-unsigned.apk`, 2,827,055 B (2.70 MiB) |
+| Python SDK runtime | `python3 sdk/tests/smoke_test.py` | **PASS** — 10/10 against a contract mock (not the real gateway) |
+| JavaScript SDK runtime | `bun sdk/tests/smoke_test.mjs` | **PASS** — 10/10 against a contract mock (not the real gateway) |
+| Debug signature | `apksigner verify --print-certs` | **PASS** — `CN=Android Debug`, SHA-256 `e54382e4…08ce` |
+| Release signature | `apksigner verify` | **EXPECTED FAIL** — `DOES NOT VERIFY / Missing META-INF/MANIFEST.MF` (unsigned by design; no signing configuration supplied) |
+| Package / version | `aapt2 dump badging` | `com.opensim.gateway.debug`, `0.1.0-alpha-debug`, minSdk 29, targetSdk 35 |
+| Permission removal | `aapt2 dump badging` | `RECORD_AUDIO` absent |
+| Instrumentation test compile | `gradle :app:compileDebugAndroidTestKotlin` | **PASS** (compiled, **not executed**) |
 
-The release build confirms R8 and resource shrinking work: 57.5 MiB unminified
-→ 2.68 MiB minified.
+The release build confirms R8 and resource shrinking still work: 57.0 MiB
+unminified → 2.70 MiB minified. R8 is not runtime-verified (no device).
 
 ### Test suites actually executed
 
@@ -26,81 +32,54 @@ The release build confirms R8 and resource shrinking work: 57.5 MiB unminified
 | --- | --- | --- |
 | `EmbeddedServerTest` | gateway | 18 |
 | `PolicyTest` | gateway | 29 |
-| `MessageQueueTest` | gateway | 15 |
+| `MessageQueueTest` | gateway | 17 |
 | `WebhookTest` | gateway | 12 |
 | `RouterTest` | gateway | 8 |
 | `WebhookUrlValidatorTest` | gateway | 6 |
+| `TlsServerTest` | gateway | 6 (new) |
 | `RateLimitAndThrottleTest` | gateway | 3 |
 | `ApiKeyParsingTest` | gateway | 3 |
 | `MessageStatusTest` | core:models | 5 |
 | `PasswordHasherTest` | core:security | 4 |
 
-`EmbeddedServerTest` and `WebhookTest` talk to **real sockets** on
-`127.0.0.1` — a NanoHTTPD server under test and a raw HTTP receiver,
-respectively — so routing, authentication middleware, origin guards, the body
-limit, the WebSocket handshake, webhook signatures and retry backoff are
-exercised on the production code path, not against mocks of it.
+`EmbeddedServerTest`, `TlsServerTest` and `WebhookTest` talk to **real sockets**
+on `127.0.0.1` — a NanoHTTPD server under test (plain and TLS) and a raw HTTP
+receiver — so routing, authentication middleware, origin guards, the body limit,
+the WebSocket handshake, TLS handshakes, webhook signatures and retry backoff are
+exercised on the production code path.
 
-## Bugs this round found and fixed
+## New in this round
 
-| Where | Bug | How it was found |
-| --- | --- | --- |
-| `MessageQueueService` | `cancel()`/`retry()` resolved the job by message id instead of `job.messageId`, so `POST /sms/messages/{id}/cancel` always returned 404 | `MessageQueueTest` |
-| `AndroidPorts.kt` | `callCapablePhoneAccounts` read without a `READ_PHONE_STATE` check | `lintDebug` (`MissingPermission`) |
-| `OpenAPIRouteGuard` (server) | CORS allowed `*`/`null`; no `Host`/`Origin` check | security review; now `HttpGuard` + tests |
-| WebSocket | broadcasts did not filter by scope | security review; now `requiredScopeFor` + test |
-| `PATCH /settings` | any key was writable | security review; now `SettingsPolicy` + test |
+- **TLS (S-1 fixed):** `TlsSupport` loads an owner-supplied PKCS#12 bundle,
+  `EmbeddedGatewayServer.makeSecure()` serves it, `HttpGuard` expects `https`
+  origins, and plaintext LAN binding is refused unless the app-only override is
+  set. Fingerprint shown in Settings/Diagnostics and `GET /device/status`.
+- **Sandbox Mode:** queue records `SANDBOXED`, never creates a job; call control
+  records `SANDBOX` without Telecom; persistent UI banner; `"sandbox"` in API
+  responses; covered by two queue tests.
+- **Permission audit:** `RECORD_AUDIO` removed; `PERMISSION_AUDIT.md` documents
+  every remaining permission, including declared-only entries.
+- **Send throttle:** per-client limit on `/sms/send` and `/sms/bulk`.
+- **Diagnostics:** TLS/sandbox/foreground-service state plus a sanitized export.
+- **Release engineering:** conditional out-of-repo signing, CI signature
+  verification and checksums, draft-only tag release workflow.
 
 ## Not verified
 
 - **No physical device and no emulator.** The APKs were never installed. No real
   SMS, call, `InCallService` interaction, incoming-call notification, foreground
-  service survival, Keystore operation or browser session on a phone has been
-  observed. `REAL_DEVICE_TEST_PLAN.md` is the script that closes this.
-- **No instrumented (`androidTest`) run.** The Room-generated SQL is not executed
-  by these tests; DAO *interfaces* are exercised through in-memory
-  implementations. `MIGRATION_1_2` compiles and schema v2 is exported, but the
-  migration has not run against a v1 database.
-- **No load or soak test.** Concurrency is 20 requests, not a throughput number.
-- **The Gradle wrapper was not exercised.** It could not download its
-  distribution in this environment; a local Gradle 8.11.1 install was used. CI
-  uses the wrapper.
-- **Node on this machine is broken** (a Homebrew `simdjson` dylib is missing), so
-  the JavaScript SDK and the n8n node were syntax-checked with Bun 1.4.2, not
-  executed. PHP is not installed, so `php -l` could not run on the PHP SDK.
-
-## Toolchain used
-
-| Tool | Version |
-| --- | --- |
-| JDK | 17 (Homebrew `openjdk@17`) |
-| Gradle | 8.11.1 (local install) |
-| Android Gradle Plugin | 8.7.3 |
-| Kotlin | 2.0.21 |
-| KSP | 2.0.21-1.0.28 |
-| compileSdk / targetSdk | 35 |
-| minSdk | 29 |
-| Build tools | 35.0.0 |
-| Bun (JS syntax check only) | 1.4.2 |
-
-## How to reproduce
-
-```bash
-export JAVA_HOME=/path/to/jdk-17
-echo "sdk.dir=$HOME/Android/sdk" > local.properties
-
-./gradlew testDebugUnitTest
-./gradlew :app:lintDebug
-./gradlew :app:assembleDebug :app:assembleRelease
-```
-
-If the wrapper cannot reach `services.gradle.org`, install Gradle 8.11.1 locally
-and run the same tasks with `gradle` — the build files do not depend on the
-wrapper.
-
-## Known gaps that are features, not bugs
-
-`CAPABILITIES.md` and `FEATURE_MATRIX.md` are authoritative. In short: MMS, RCS,
-two-sided call recording, SIP/VoIP media and the GSM↔SIP bridge are absent or
-reported unsupported, and the API answers `capability_unsupported` / 501 rather
-than faking success.
+  service survival, Keystore operation, TLS handshake on Android or browser
+  session on a phone has been observed. `REAL_DEVICE_TEST_PLAN.md` is the script
+  that closes this.
+- **No instrumented (`androidTest`) run.** `MigrationTest` compiles but was not
+  executed: `DEVICE_TEST_REQUIRED`. The migration SQL was therefore not run
+  against a real SQLite/Room instance in this workspace.
+- **SDK runtime against the real gateway.** The Python and JavaScript SDKs were
+  exercised at runtime against local contract mocks (`sdk/tests/`), which proves
+  transport, 401/422 mapping, timeouts and webhook verification but **not**
+  integration with a running gateway on a device. PHP is not installed, so the
+  PHP SDK was not run at all. The n8n node was not executed (Node on this machine
+  is broken — `libsimdjson.34.dylib` missing).
+- **Signed release APK.** Not produced: no owner-approved signing material.
+- **Signed-in public release.** None were published; `release.yml` creates a
+  draft only.

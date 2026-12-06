@@ -250,6 +250,75 @@ class AndroidCalls(
         com.opensim.gateway.app.telephony.CallRegistry.sendDtmf(callId, digits)
 }
 
+/**
+ * Sandbox Mode wrapper for call control.
+ *
+ * While Sandbox Mode is on, `dial` records a clearly-labelled synthetic call row
+ * and never touches Telecom. The in-call commands answer "not found" because no
+ * real call exists; nothing pretends a live call is in progress.
+ */
+class SandboxCallTransport(
+    private val delegate: CallTransport,
+    private val enabled: () -> Boolean,
+    private val database: OpenSimDatabase,
+    private val clock: com.opensim.gateway.gateway.GatewayClock,
+) : CallTransport {
+
+    override fun canControl(): Boolean = if (enabled()) true else delegate.canControl()
+
+    override suspend fun dial(address: String, subscriptionId: Int?, speaker: Boolean): ApiResult<CallHandle> {
+        if (!enabled()) return delegate.dial(address, subscriptionId, speaker)
+        return withContext(Dispatchers.IO) {
+            val id = Ids.newId("call")
+            val now = clock.now()
+            database.telephony().upsertCall(
+                com.opensim.gateway.core.database.CallEntity(
+                    id = id,
+                    address = address,
+                    direction = "OUTGOING",
+                    state = "ENDED",
+                    startedAt = now,
+                    endedAt = now,
+                    durationSeconds = 0,
+                    subscriptionId = subscriptionId,
+                    outcome = "SANDBOX",
+                    notes = "Recorded in Sandbox Mode. No call was placed.",
+                    transport = "SANDBOX",
+                ),
+            )
+            ApiResult.Success(CallHandle(id))
+        }
+    }
+
+    override fun activeCalls(): List<ActiveCall> = if (enabled()) emptyList() else delegate.activeCalls()
+
+    override suspend fun answer(callId: String): ApiResult<Unit> =
+        if (enabled()) sandboxFailure() else delegate.answer(callId)
+
+    override suspend fun reject(callId: String): ApiResult<Unit> =
+        if (enabled()) sandboxFailure() else delegate.reject(callId)
+
+    override suspend fun hangup(callId: String): ApiResult<Unit> =
+        if (enabled()) sandboxFailure() else delegate.hangup(callId)
+
+    override suspend fun hold(callId: String): ApiResult<Unit> =
+        if (enabled()) sandboxFailure() else delegate.hold(callId)
+
+    override suspend fun resume(callId: String): ApiResult<Unit> =
+        if (enabled()) sandboxFailure() else delegate.resume(callId)
+
+    override suspend fun sendDtmf(callId: String, digits: String): ApiResult<Unit> =
+        if (enabled()) sandboxFailure() else delegate.sendDtmf(callId, digits)
+
+    private fun sandboxFailure(): ApiResult<Unit> = ApiResult.Failure(
+        ApiError(
+            code = "sandbox_no_active_call",
+            message = "Sandbox Mode records synthetic calls only; there is no live call to control.",
+            httpStatus = 409,
+        ),
+    )
+}
+
 /** Contacts through the platform provider. */
 class AndroidContacts(private val context: Context) : ContactsPort {
 

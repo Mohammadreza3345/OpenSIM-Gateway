@@ -4,9 +4,13 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Message
@@ -30,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.opensim.gateway.app.AppContainer
 import com.opensim.gateway.app.OpenSimApplication
 import com.opensim.gateway.app.R
@@ -102,6 +107,9 @@ private fun AppRoot(container: AppContainer, pendingDial: String?, onDialConsume
 @Composable
 private fun MainScaffold(container: AppContainer, pendingDial: String?, onDialConsumed: () -> Unit) {
     var tab by remember { mutableStateOf(if (pendingDial != null) Tab.Phone else Tab.Home) }
+    var sandbox by remember { mutableStateOf(false) }
+    // Re-read on tab change so the banner follows the Settings toggle.
+    LaunchedEffect(tab) { sandbox = container.isSandboxMode() }
     Scaffold(
         bottomBar = {
             NavigationBar {
@@ -116,13 +124,26 @@ private fun MainScaffold(container: AppContainer, pendingDial: String?, onDialCo
             }
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            when (tab) {
-                Tab.Home -> HomeScreen(container, onOpenGateway = { tab = Tab.Gateway })
-                Tab.Messages -> MessagesScreen(container, initialRecipient = pendingDial, onRecipientConsumed = onDialConsumed)
-                Tab.Phone -> PhoneScreen(container, initialNumber = pendingDial, onConsumed = onDialConsumed)
-                Tab.Gateway -> GatewayScreen(container)
-                Tab.Settings -> SettingsScreen(container)
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            if (sandbox) {
+                // Persistent and impossible to miss: nothing here is real.
+                Text(
+                    text = "SANDBOX MODE — no real SMS or calls are sent",
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.tertiaryContainer)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
+            Box(Modifier.weight(1f)) {
+                when (tab) {
+                    Tab.Home -> HomeScreen(container, onOpenGateway = { tab = Tab.Gateway })
+                    Tab.Messages -> MessagesScreen(container, initialRecipient = pendingDial, onRecipientConsumed = onDialConsumed)
+                    Tab.Phone -> PhoneScreen(container, initialNumber = pendingDial, onConsumed = onDialConsumed)
+                    Tab.Gateway -> GatewayScreen(container)
+                    Tab.Settings -> SettingsScreen(container)
+                }
             }
         }
     }

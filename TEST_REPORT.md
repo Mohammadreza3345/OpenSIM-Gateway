@@ -1,6 +1,7 @@
 # Test report
 
-Run: 2026-12-05, macOS (Apple Silicon), JDK 17 (Homebrew `openjdk@17`),
+Run: 2026-12-06 (hardening round; original run 2026-12-05), macOS (Apple Silicon),
+JDK 17 (Homebrew `openjdk@17`),
 Gradle 8.11.1 (local install — the wrapper could not download its distribution
 in this environment), Android Gradle Plugin 8.7.3, Kotlin 2.0.21.
 
@@ -19,16 +20,17 @@ gradle testDebugUnitTest --console=plain    → BUILD SUCCESSFUL
 | --- | --- | --- | --- | --- |
 | `EmbeddedServerTest` | gateway | 18 | 0 | 6.1 s |
 | `PolicyTest` | gateway | 29 | 0 | 1.2 s |
-| `MessageQueueTest` | gateway | 15 | 0 | 0.01 s |
+| `MessageQueueTest` | gateway | 17 | 0 | 0.02 s |
 | `WebhookTest` | gateway | 12 | 0 | 0.03 s |
 | `RouterTest` | gateway | 8 | 0 | 0.004 s |
 | `WebhookUrlValidatorTest` | gateway | 6 | 0 | 0.00 s |
+| `TlsServerTest` (new) | gateway | 6 | 0 | 0.5 s |
 | `RateLimitAndThrottleTest` | gateway | 3 | 0 | 0.00 s |
 | `ApiKeyParsingTest` | gateway | 3 | 0 | 0.00 s |
-| **gateway subtotal** | | **94** | **0** | **≈ 7.4 s** |
+| **gateway subtotal** | | **102** | **0** | **≈ 8 s** |
 | `MessageStatusTest` | core:models | 5 | 0 | — |
 | `PasswordHasherTest` | core:security | 4 | 0 | — |
-| **Total, all modules** | | **103** | **0** | |
+| **Total, all modules** | | **111** | **0** | |
 
 The two `core:` suites run in their own modules under the same task; they were
 already green and are unchanged by this round.
@@ -120,8 +122,8 @@ gradle :app:assembleDebug :app:assembleRelease --console=plain   → BUILD SUCCE
 
 | Artifact | Size | Notes |
 | --- | --- | --- |
-| `app/build/outputs/apk/debug/app-debug.apk` | **60,310,424 B (57.5 MiB)** | unminified, Compose + debug symbols |
-| `app/build/outputs/apk/release/app-release-unsigned.apk` | **2,808,951 B (2.68 MiB)** | R8 + resource shrinking, unsigned |
+| `app/build/outputs/apk/debug/app-debug.apk` | **60,250,988 B (57.5 MiB)** | unminified, Compose + debug symbols; signed with the debug key |
+| `app/build/outputs/apk/release/app-release-unsigned.apk` | **2,827,055 B (2.70 MiB)** | R8 + resource shrinking, unsigned |
 
 The 21× size difference confirms R8 is doing real work (`isMinifyEnabled` and
 `isShrinkResources` are on for release). The release APK is unsigned because no
@@ -134,13 +136,55 @@ signing key exists in this workspace — see `RELEASE_CHECKLIST.md`.
   real SMS, a real cellular call, `InCallService` control, the incoming-call
   notification, the foreground service surviving Doze/OEM killers, the web panel
   loading in a phone browser, Keystore-backed secret storage on real hardware.
-- **No instrumented (`androidTest`) run** — none are written.
-- **No repository-level instrumentation of Room.** The DAOs are exercised through
-  in-memory implementations of the *interfaces*; the generated Room SQL is not
-  executed by these tests. `MIGRATION_1_2` is compiled and the schema for v2 is
-  exported, but the migration itself has not been run against a v1 database.
+- **No instrumented (`androidTest`) run.** `app/src/androidTest/.../MigrationTest.kt`
+  now exists and compiles, but no emulator or device was attached, so it was not
+  executed. The DAOs are still exercised through in-memory implementations of the
+  *interfaces*; the generated Room SQL is not executed by the JVM tests.
+  `MIGRATION_1_2` is therefore **written and compiled, not run** — status
+  `DEVICE_TEST_REQUIRED`.
 - **No load test.** Concurrency is 20 requests, not a throughput measurement.
 - **No fuzzing** of the JSON or multipart parsers.
 - **Webhook retries are tested with a fake clock**, not with real 30 s waits.
 
 `REAL_DEVICE_TEST_PLAN.md` is the script that closes the largest remaining gap.
+
+## 5. Hardening round (2026-12-06)
+
+### Passed
+
+- `gradle :gateway:testDebugUnitTest` — 102 gateway tests, 0 failures, including
+  the six new `TlsServerTest` cases and the two new sandbox queue cases.
+- `gradle :app:testDebugUnitTest` and the whole `testDebugUnitTest` task — 111
+  tests across 11 suites, 0 failures.
+- `gradle :app:compileDebugAndroidTestKotlin` — the migration test compiles.
+- `gradle :app:lintDebug` — 0 errors, 73 warnings (one more warning than before;
+  all are dependency/AGP version advisories, none is a permission or API defect).
+- `gradle :app:assembleDebug :app:assembleRelease` — both succeed.
+- `apksigner verify --print-certs app-debug.apk` — valid debug signature.
+- `apksigner verify app-release-unsigned.apk` — fails as expected (unsigned);
+  this is reported as a limitation, not a pass.
+- `aapt2 dump badging app-debug.apk` — `0.1.0-alpha-debug`, minSdk 29,
+  targetSdk 35; `RECORD_AUDIO` is no longer present.
+
+### New coverage
+
+| Behaviour | Test |
+| --- | --- |
+| TLS socket serves HTTPS with the configured certificate | `TlsServerTest.httpsRequestSucceedsWithTheConfiguredCertificate` |
+| An untrusted client fails the handshake | `TlsServerTest.anUntrustedCertificateIsRejectedByAClientThatDoesNotTrustIt` |
+| Cleartext HTTP gets no HTTP response on the TLS port | `TlsServerTest.plainHttpClientCannotTalkToTheTlsPort` |
+| Server exposes a SHA-256 fingerprint | `TlsServerTest.serverReportsTlsAndFingerprint` |
+| A wrong key-store password is a reported problem | `TlsServerTest.aWrongKeyStorePasswordIsReportedAsAProblemNotASuccess` |
+| LAN without TLS is refused unless overridden | `TlsServerTest.lanWithoutTlsIsRejectedUnlessExplicitlyAllowed` |
+| Sandbox never queues, dispatches or retries | `MessageQueueTest.sandboxModeRecordsSyntheticMessagesAndNeverSends` |
+| Sandbox works with no SMS permission and exhausted limits | `MessageQueueTest.sandboxModeWorksWithoutSmsPermissionOrLimits` |
+
+### Still not tested
+
+- Device/emulator: migration execution, TLS on Android's Conscrypt, Keystore
+  secret storage, real SMS and calls, foreground service survival.
+- SDK runtime against the real gateway: the Python and JavaScript SDKs ran
+  against contract mocks (`sdk/tests/smoke_test.py`, `sdk/tests/smoke_test.mjs`),
+  10/10 checks each, but **not** against a running gateway. PHP is not installed;
+  the n8n node was not executed because Node is broken on this machine.
+- A signed release APK: no owner-approved signing material exists.

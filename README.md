@@ -17,7 +17,22 @@ and no root for its core features.
 > Clients: [`sdk/`](sdk) (Python, JavaScript, PHP) and
 > [`integrations/n8n`](integrations/n8n). Security posture:
 > [`SECURITY_AUDIT.md`](SECURITY_AUDIT.md). Before distributing a build:
-> [`RELEASE_CHECKLIST.md`](RELEASE_CHECKLIST.md).
+> [`RELEASE_CHECKLIST.md`](RELEASE_CHECKLIST.md). Installation and TLS setup:
+> [`INSTALLATION_GUIDE.md`](INSTALLATION_GUIDE.md). Permission surface:
+> [`PERMISSION_AUDIT.md`](PERMISSION_AUDIT.md).
+
+## Download
+
+| File | Status |
+| --- | --- |
+| `OpenSIM-Gateway-v0.1.0-alpha-debug.apk` | Test build signed with the Android **debug** key. Installable; `debuggable`, so do not use it with real data. |
+| `OpenSIM-Gateway-v0.1.0-alpha-release.apk` | **Not published.** The release variant is built unsigned until the repository owner approves a signing configuration; an unsigned APK is not installable. |
+| `SHA256SUMS.txt` | Checksums for the files above. Verify with `sha256sum -c SHA256SUMS.txt`. |
+
+There are no GitHub Releases yet. CI uploads the debug APK and checksums as
+workflow artifacts; a tag (`v*`) creates a **draft** release that a human must
+review and publish. See [`RELEASE_NOTES.md`](RELEASE_NOTES.md) and
+[`INSTALLATION_GUIDE.md`](INSTALLATION_GUIDE.md).
 
 ---
 
@@ -29,6 +44,8 @@ and no root for its core features.
 | SMS send queue with explicit lifecycle states | Implemented |
 | Idempotency keys, retries with backoff, hourly/daily limits | Implemented |
 | Embedded HTTP server (loopback by default) | Implemented |
+| HTTPS for LAN access with an owner-supplied certificate | Implemented — plaintext LAN refused by default |
+| Sandbox Mode (synthetic SMS/calls, no SIM or permissions needed) | Implemented |
 | REST API `/api/v1` with Bearer API keys and scopes | Implemented |
 | Web panel packaged inside the APK (no CDN) | Implemented |
 | WebSocket event stream | Implemented |

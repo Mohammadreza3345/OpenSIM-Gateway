@@ -70,6 +70,9 @@
     <string name="settings_contacts">Contacts</string>
     <string name="settings_analytics">Local analytics</string>
     <string name="settings_about">About</string>
+    <string name="settings_sandbox">Sandbox Mode</string>
+    <string name="settings_sandbox_explainer">Records clearly-labelled synthetic messages and calls instead of sending anything. Works without a SIM card, SMS permission or the default-app roles. Every API, panel and webhook path stays testable.</string>
+    <string name="sandbox_banner">SANDBOX MODE — no real SMS or calls are sent</string>
 
     <!-- Notifications -->
     <string name="channel_gateway">Gateway service</string>

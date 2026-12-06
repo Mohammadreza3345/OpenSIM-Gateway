@@ -261,4 +261,72 @@ class MessageQueueTest {
         f.queue.resumeQueue()
         assertEquals(1, f.queue.processDue())
     }
+
+    @Test
+    fun sandboxModeRecordsSyntheticMessagesAndNeverSends() = runBlocking {
+        val f = Fixture()
+        val queue = MessageQueueService(
+            messages = f.messages,
+            conversations = f.conversations,
+            jobs = f.jobs,
+            scheduled = f.scheduled,
+            settings = f.settings,
+            transport = f.transport,
+            events = f.events,
+            clock = f.clock,
+            sandboxEnabled = { true },
+        )
+        val accepted = (queue.enqueue("+15551234567", "sandbox hello", null, null, null)
+            as com.opensim.gateway.core.common.ApiResult.Success).value
+
+        assertTrue("the API must say this response is synthetic", accepted.sandbox)
+        assertEquals(MessageStatus.SANDBOXED, accepted.status)
+        assertEquals("SANDBOXED", f.messages.findById(accepted.messageId)!!.status)
+        assertEquals("a sandbox message must never enter the send queue", 0, queue.queueDepth())
+        assertEquals("nothing may be handed to the radio", 0, f.transport.dispatched.size)
+        assertEquals(0, queue.processDue())
+
+        val retry = queue.retry(accepted.messageId)
+        assertEquals(
+            "conflict",
+            (retry as com.opensim.gateway.core.common.ApiResult.Failure).error.code,
+        )
+    }
+
+    @Test
+    fun sandboxModeWorksWithoutSmsPermissionOrLimits() = runBlocking {
+        val f = Fixture()
+        f.settings.put(com.opensim.gateway.core.database.SettingEntity("limits.hourly", "1", 0))
+        val queue = MessageQueueService(
+            messages = f.messages,
+            conversations = f.conversations,
+            jobs = f.jobs,
+            scheduled = f.scheduled,
+            settings = f.settings,
+            transport = object : SmsTransport {
+                override fun canSend(): Boolean = false
+                override fun canRead(): Boolean = false
+                override fun estimateSegments(body: String): Int = 1
+                override fun dispatch(
+                    to: String,
+                    body: String,
+                    subscriptionId: Int?,
+                    messageId: String,
+                ): com.opensim.gateway.core.models.SmsDispatchResult =
+                    com.opensim.gateway.core.models.SmsDispatchResult(
+                        accepted = false,
+                        parts = 1,
+                        subscriptionId = subscriptionId ?: -1,
+                        platformMessageId = null,
+                        failureCode = "permission_denied",
+                    )
+            },
+            events = f.events,
+            clock = f.clock,
+            sandboxEnabled = { true },
+        )
+        val accepted = (queue.enqueue("+15550000009", "one", null, null, null)
+            as com.opensim.gateway.core.common.ApiResult.Success).value
+        assertEquals(MessageStatus.SANDBOXED, accepted.status)
+    }
 }

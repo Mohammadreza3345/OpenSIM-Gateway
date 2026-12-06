@@ -105,7 +105,8 @@ fun OnboardingScreen(container: AppContainer, onFinished: () -> Unit) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.onboarding_permissions_title), style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "SMS sending and reading, phone state and call placement are required for the gateway. " +
+                        "These permissions enable real SMS and calls. They are optional: you can skip this " +
+                            "step and still use Sandbox Mode, the embedded server, the web panel and the API. " +
                             "Contact access is used only for the contact list you see in the app.",
                     )
                     Button(onClick = {

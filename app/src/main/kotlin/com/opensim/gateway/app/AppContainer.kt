@@ -33,6 +33,9 @@ import com.opensim.gateway.gateway.Router
 import com.opensim.gateway.gateway.ServerConfig
 import com.opensim.gateway.gateway.ServerRuntimeInfo
 import com.opensim.gateway.gateway.SystemGatewayClock
+import com.opensim.gateway.gateway.TlsInfo
+import com.opensim.gateway.gateway.TlsMaterial
+import com.opensim.gateway.gateway.TlsSupport
 import com.opensim.gateway.gateway.WebAsset
 import com.opensim.gateway.gateway.WebAssetLoader
 import com.opensim.gateway.gateway.WebhookDispatcher
@@ -82,6 +85,7 @@ class AppContainer(private val context: Context) {
         transport = smsTransport,
         events = events,
         clock = clock,
+        sandboxEnabled = { isSandboxMode() },
     )
 
     /** Background work owned by the container (call history, automation). */
@@ -110,7 +114,12 @@ class AppContainer(private val context: Context) {
     )
 
     val deviceInfo = AndroidDeviceInfo(context, simManager, roleHelper)
-    val calls = AndroidCalls(context, roleHelper)
+    val calls = SandboxCallTransport(
+        delegate = AndroidCalls(context, roleHelper),
+        enabled = { isSandboxMode() },
+        database = database,
+        clock = clock,
+    )
     val contacts = AndroidContacts(context)
     val recordings = LocalRecordings(context, database)
 
@@ -223,6 +232,33 @@ class AppContainer(private val context: Context) {
 
     fun isServerRunning(): Boolean = activeServer?.isRunning == true
 
+    /** Sandbox Mode never lets a message or call leave the device. */
+    fun isSandboxMode(): Boolean = runBlocking { database.settings().get(KEY_SANDBOX) } == "true"
+
+    fun setSandboxMode(enabled: Boolean) {
+        runBlocking { database.settings().put(SettingEntity(KEY_SANDBOX, enabled.toString(), clock.now())) }
+    }
+
+    /**
+     * The owner-supplied certificate bundle lives in app-private storage and its
+     * password in the Android Keystore. Nothing is bundled with the APK.
+     */
+    fun tlsMaterial(): TlsMaterial? {
+        val file = tlsKeyStoreFile()
+        if (!file.isFile) return null
+        val password = secrets.get(TLS_PASSWORD_SECRET_REF) ?: return null
+        if (password.isBlank()) return null
+        return TlsMaterial(keyStorePath = file.absolutePath, password = password.toCharArray())
+    }
+
+    fun tlsKeyStoreFile(): java.io.File =
+        java.io.File(context.filesDir, "tls/gateway.p12")
+
+    fun tlsStatus(): TlsInfo = TlsSupport.describe(tlsMaterial())
+
+    fun allowInsecureLan(): Boolean =
+        runBlocking { database.settings().get(KEY_ALLOW_INSECURE_LAN) } == "true"
+
     fun currentServerConfig(): ServerConfig {
         val allowLan = runBlocking { database.settings().get(KEY_ALLOW_LAN) } == "true"
         val port = runBlocking { database.settings().get(KEY_PORT) }?.toIntOrNull() ?: ServerConfig.DEFAULT_PORT
@@ -230,6 +266,8 @@ class AppContainer(private val context: Context) {
             host = if (allowLan) ServerConfig.LAN_HOST else ServerConfig.DEFAULT_HOST,
             port = port,
             allowLocalNetwork = allowLan,
+            tls = tlsMaterial(),
+            allowInsecureLan = allowInsecureLan(),
         )
     }
 
@@ -238,6 +276,17 @@ class AppContainer(private val context: Context) {
             return ApiResult.Success(activeServer?.boundAddress.orEmpty())
         }
         val config = currentServerConfig()
+        val tls = tlsStatus()
+        val lanRejection = TlsSupport.lanRejectionReason(
+            allowLan = config.allowLocalNetwork,
+            tlsReady = config.tls != null && tls.enabled,
+            allowInsecureLan = config.allowInsecureLan,
+        )
+        if (lanRejection != null) {
+            return ApiResult.Failure(
+                ApiError(code = "tls_required", message = lanRejection, httpStatus = 409),
+            )
+        }
         val server = EmbeddedGatewayServer(
             config = config,
             router = router,
@@ -290,6 +339,9 @@ class AppContainer(private val context: Context) {
             localNetworkExposed = config.allowLocalNetwork,
             activeConnections = server?.connectionCount() ?: 0,
             requestCount = server?.requestCount ?: 0,
+            tlsEnabled = server?.secure == true,
+            tlsFingerprint = server?.tlsFingerprint,
+            sandbox = isSandboxMode(),
         )
     }
 
@@ -380,6 +432,9 @@ class AppContainer(private val context: Context) {
         const val KEY_ALLOW_LAN = "server.allow_lan"
         const val KEY_PORT = "server.port"
         const val KEY_ONBOARDED = "app.onboarded"
+        const val KEY_SANDBOX = "sandbox.enabled"
+        const val KEY_ALLOW_INSECURE_LAN = "server.allow_insecure_lan"
+        const val TLS_PASSWORD_SECRET_REF = "tls.keystore_password"
 
     }
 }

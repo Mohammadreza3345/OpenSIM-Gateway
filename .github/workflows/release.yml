@@ -1,0 +1,85 @@
+name: Release (draft)
+
+# Triggered only by an explicit version tag pushed by the repository owner.
+# It never publishes a release: the GitHub Release is created as a draft so a
+# human reviews the APK, checksums and notes before making it public.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Signed release build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      OSG_STORE_PASSWORD: ${{ secrets.OSG_STORE_PASSWORD }}
+      OSG_KEY_PASSWORD: ${{ secrets.OSG_KEY_PASSWORD }}
+      OSG_KEYSTORE_BASE64: ${{ secrets.OSG_KEYSTORE_BASE64 }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install platform and build tools
+        run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+
+      - name: Require signing secrets
+        run: |
+          if [ -z "${OSG_KEYSTORE_BASE64:-}" ]; then
+            echo "::error::OSG_KEYSTORE_BASE64 is not configured. A release APK must be signed; refusing to publish an unsigned build."
+            exit 1
+          fi
+
+      - name: Prepare signing configuration outside the checkout
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/signing"
+          printf '%s' "$OSG_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/signing/osg-release.jks"
+          cat > "$RUNNER_TEMP/signing/osg-signing.properties" <<EOF
+          storeFile=$RUNNER_TEMP/signing/osg-release.jks
+          keyAlias=${OSG_KEY_ALIAS:-osg}
+          storePassword=${OSG_STORE_PASSWORD}
+          keyPassword=${OSG_KEY_PASSWORD}
+          EOF
+          echo "OSG_SIGNING_PROPERTIES=$RUNNER_TEMP/signing/osg-signing.properties" >> "$GITHUB_ENV"
+
+      - name: Test, lint and build signed release
+        run: |
+          set -euo pipefail
+          ./gradlew testDebugUnitTest :app:lintDebug :app:assembleRelease --stacktrace
+
+      - name: Verify signature and generate checksums
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/OpenSIM-Gateway-v${VERSION}-release.apk"
+          "$BT/apksigner" verify --verbose --print-certs "dist/OpenSIM-Gateway-v${VERSION}-release.apk"
+          (cd dist && sha256sum ./*.apk | tee SHA256SUMS.txt)
+
+      - name: Create draft GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          name: OpenSIM Gateway ${{ github.ref_name }}
+          body_path: RELEASE_NOTES.md
+          files: |
+            dist/*.apk
+            dist/SHA256SUMS.txt

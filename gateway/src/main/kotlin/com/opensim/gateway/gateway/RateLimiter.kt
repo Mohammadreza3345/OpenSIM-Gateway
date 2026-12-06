@@ -47,6 +47,29 @@ class RateLimiter(
 }
 
 /**
+ * Per-client throttle for outbound sending.
+ *
+ * Authentication already allows 60 requests/minute per key; sending is far more
+ * expensive (it spends real credit and can annoy real people), so it has its own
+ * smaller budget. The state is in memory and therefore resets with the process,
+ * which is acceptable for a loopback-first gateway.
+ */
+class SendThrottle(
+    private val clock: GatewayClock,
+    private val capacity: Int = 30,
+    private val refillPerSecond: Double = 0.5,
+) {
+    private val limiters = java.util.concurrent.ConcurrentHashMap<String, RateLimiter>()
+
+    fun allow(clientId: String): Boolean = limiterFor(clientId).tryAcquire()
+
+    fun retryAfterSeconds(clientId: String): Long = limiterFor(clientId).retryAfterSeconds()
+
+    private fun limiterFor(clientId: String): RateLimiter =
+        limiters.getOrPut(clientId) { RateLimiter(capacity = capacity, refillPerSecond = refillPerSecond, clock = clock) }
+}
+
+/**
  * Brute force protection for the web panel login: after [maxAttempts] failures
  * the account is locked for an increasing amount of time.
  */

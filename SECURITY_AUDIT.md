@@ -15,7 +15,7 @@ local access or a misconfiguration) · **Low** (defence in depth).
 
 | ID | Finding | Severity | Status |
 | --- | --- | --- | --- |
-| S-1 | The embedded server speaks plain HTTP, so anything on the same Wi-Fi can read a session cookie or an API key in transit. | High | **Open, documented** (see below) |
+| S-1 | The embedded server speaks plain HTTP, so anything on the same Wi-Fi can read a session cookie or an API key in transit. | High | **Fixed** — opt-in TLS, plaintext LAN refused by default |
 | S-2 | CORS was `Access-Control-Allow-Origin: *` (with `null` allowed), so any web page the owner visited could call the gateway. | High | **Fixed** |
 | S-3 | No `Host`/`Origin` validation: a DNS-rebinding page could reach the loopback server. | High | **Fixed** |
 | S-4 | `PATCH /settings` wrote every key, so a limited token could disable the opt-out list or move the server onto the LAN. | High | **Fixed** |
@@ -65,27 +65,37 @@ problem: a caller believes an SMS went out. Therefore:
 - Unsupported capabilities answer `capability_unsupported` / 501 with a reason.
 - Emergency numbers cannot be dialled remotely, at all.
 
-## S-1 (open): no TLS
+## S-1 (fixed): TLS for LAN access
 
-The server is HTTP-only. On loopback this is acceptable (the traffic does not
-leave the device), but when `server.allow_lan` is enabled, a session cookie or
-an `Authorization: Bearer …` header crosses the LAN in cleartext.
+The server still defaults to plaintext **loopback** HTTP, where traffic does not
+leave the device. LAN access now requires a certificate:
 
-Why it is not fixed here: a self-signed certificate would make every browser
-show an interstitial, and shipping a CA key in an APK is worse than the problem.
-The honest options are (a) keep LAN mode off and use `adb forward` / a reverse
-proxy that terminates TLS, or (b) add TLS with a user-supplied certificate.
-This is recorded in `ROADMAP.md` as the highest-priority gateway item.
+- The owner imports a PKCS#12 bundle in Settings (`TlsSupport`); the password is
+  held in the Android Keystore. No certificate or private key ships in the APK.
+- `EmbeddedGatewayServer` calls `makeSecure()` with TLS 1.2/1.3, so the socket
+  never accepts cleartext HTTP (verified by `TlsServerTest`).
+- `TlsSupport.lanRejectionReason` blocks binding to `0.0.0.0` when no valid
+  certificate exists. The `server.allow_insecure_lan` override is **not** in
+  `SettingsPolicy`, so a leaked settings token cannot disable TLS remotely.
+- `HttpGuard` now expects an `https` origin when the socket is secure, so the
+  same-origin check stays correct behind TLS.
+- Diagnostics, the app settings screen and `GET /device/status` expose the
+  SHA-256 fingerprint (`tls_fingerprint`) for out-of-band pinning.
+- An expired certificate, a wrong password or a key store without a private key
+  is reported as a problem and the server refuses to bind to the LAN; it never
+  silently falls back to HTTP.
 
-**Interim mitigation**: treat `allow_lan` as trusted-network-only, use API keys
-scoped to the minimum, and rotate them if the network is untrusted.
+Residual: the owner is responsible for trusting the certificate on client
+devices and for its renewal. A self-signed certificate produces a browser
+warning until installed as a trusted CA — that is a deployment choice, not a
+bypass.
 
 ## Residual risks accepted for this build
 
 | Risk | Why it is accepted | Mitigation available to the user |
 | --- | --- | --- |
 | A rooted device or a debug build can read app storage | Android model | Don't root; don't ship a debug APK |
-| `allow_lan` exposes the port to the Wi-Fi | feature requested by owners | keep it off, or use a TLS reverse proxy |
+| `allow_lan` exposes the port to the Wi-Fi | feature requested by owners | TLS is required; the owner still chooses who trusts the certificate |
 | OEM battery optimisers kill the service | platform behaviour | disable battery optimisation for the app |
 | Webhook receiver can be slow (8 s timeouts) | limits blast radius | deliveries run off the request path |
 | No certificate pinning for webhooks | user-supplied endpoints | use HTTPS endpoints you control |
@@ -108,11 +118,25 @@ scoped to the minimum, and rotate them if the network is untrusted.
 | Emergency numbers blocked | `PolicyTest.emergencyNumbersAreRecognised` |
 | Settings cannot be abused | `PolicyTest` (3 tests) |
 
+## Additional controls in this release
+
+- **Send throttle** (`SendThrottle`): 30 requests then 0.5/s refill per API
+  client on `/sms/send` and `/sms/bulk`, independent of the 60-request auth
+  budget.
+- **Sandbox Mode**: the queue records `SANDBOXED` rows and never creates an
+  outgoing job; call control records `SANDBOX` and never calls Telecom. Covered
+  by `MessageQueueTest.sandboxModeRecordsSyntheticMessagesAndNeverSends`.
+- **Sanitized diagnostics** (`DiagnosticReport`): excludes message bodies, phone
+  numbers, contacts, keys, webhook URLs and TLS secrets.
+- **Permission surface**: `RECORD_AUDIO` removed; see `PERMISSION_AUDIT.md`.
+
 ## Recommended next steps (in order)
 
-1. Optional TLS with a user-supplied certificate (S-1).
-2. Per-key sliding-window rate limit on `/sms/send`, not only on auth.
-3. `CertificatePinning`-free but strict webhook transport: reject endpoints that
-   resolve to a private address *after* DNS resolution, not only by literal host.
-4. A full accessibility pass on the new in-call, diagnostics, contacts and
-   analytics screens.
+1. Resolve webhook hosts after DNS and reject private answers, not only literal
+   host strings.
+2. Certificate rotation guidance in the app (expiry reminder before the
+   certificate lapses).
+3. A full accessibility pass on the in-call, diagnostics, contacts and analytics
+   screens.
+4. Migrate the Room database to SQLCipher if the threat model includes offline
+   extraction from a rooted device (see `PRIVACY.md`).

@@ -32,6 +32,9 @@ fun buildApiRouter(
     val router = Router(authenticator)
     val db = services.database
     val clock = services.clock
+    // Sending has its own budget: authentication allows far more requests than
+    // a client should ever spend on real messages.
+    val sendThrottle = SendThrottle(clock)
 
     fun ok(data: JsonObject, status: Int = 200): HttpResponse = HttpResponse.json(status, successEnvelope(data))
 
@@ -73,6 +76,9 @@ fun buildApiRouter(
                 put("server_uptime_seconds", (clock.now() - info.startedAt) / 1000)
                 put("server_bind", "${info.host}:${info.port}")
                 put("local_network_exposed", info.localNetworkExposed)
+                put("tls_enabled", info.tlsEnabled)
+                put("tls_fingerprint", info.tlsFingerprint)
+                put("sandbox", info.sandbox)
                 put("active_connections", info.activeConnections)
                 put("requests_served", info.requestCount)
                 put("queue_depth", queueDepth)
@@ -86,8 +92,10 @@ fun buildApiRouter(
 
     router.get("/device/capabilities", setOf(Scope.DEVICE_READ)) {
         val c = services.device.capabilities()
+        val info = services.serverInfo()
         ok(
             buildJsonObject {
+                put("sandbox", info.sandbox)
                 put("default_sms_app", c.isDefaultSmsApp)
                 put("default_dialer", c.isDefaultDialer)
                 put("can_send_sms", c.canSendSms)
@@ -182,6 +190,10 @@ fun buildApiRouter(
 
     // ------------------------------------------------------------------- sms
     router.post("/sms/send", setOf(Scope.SMS_SEND)) { request ->
+        val throttleKey = request.principal?.clientId ?: "unknown"
+        if (!sendThrottle.allow(throttleKey)) {
+            return@post fail(ApiError.rateLimited(sendThrottle.retryAfterSeconds(throttleKey)))
+        }
         val json = request.bodyJson() ?: return@post badRequest("A JSON body is required.")
         val to = json.string("to") ?: return@post badRequest("to is required.")
         val message = resolveMessageBody(json, services)
@@ -201,6 +213,7 @@ fun buildApiRouter(
                     put("id", result.value.messageId)
                     put("status", result.value.status.name)
                     put("segments", result.value.segments)
+                    put("sandbox", result.value.sandbox)
                 },
                 status = 202,
             )
@@ -208,6 +221,10 @@ fun buildApiRouter(
     }
 
     router.post("/sms/bulk", setOf(Scope.SMS_SEND)) { request ->
+        val throttleKey = request.principal?.clientId ?: "unknown"
+        if (!sendThrottle.allow(throttleKey)) {
+            return@post fail(ApiError.rateLimited(sendThrottle.retryAfterSeconds(throttleKey)))
+        }
         val json = request.bodyJson() ?: return@post badRequest("A JSON body is required.")
         val items = json.array("messages") ?: return@post badRequest("messages[] is required.")
         if (items.size > 100) return@post badRequest("At most 100 messages per batch.")
@@ -611,6 +628,9 @@ fun buildApiRouter(
                 put("server_running", info.startedAt > 0)
                 put("server_bind", "${info.host}:${info.port}")
                 put("local_network_exposed", info.localNetworkExposed)
+                put("tls_enabled", info.tlsEnabled)
+                put("tls_fingerprint", info.tlsFingerprint)
+                put("sandbox", info.sandbox)
                 put("requests_served", info.requestCount)
                 put("websocket_connections", info.activeConnections)
                 put("queue_depth", services.queue.queueDepth())

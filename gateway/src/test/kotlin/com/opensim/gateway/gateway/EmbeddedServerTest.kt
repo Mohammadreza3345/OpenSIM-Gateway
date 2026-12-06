@@ -348,8 +348,12 @@ class EmbeddedServerTest {
             request.append("\r\n")
             val output = socket.getOutputStream()
             output.write(request.toString().toByteArray(Charsets.UTF_8))
-            if (body != null) output.write(body.toByteArray(Charsets.UTF_8))
-            output.flush()
+            // The server may legitimately answer early (413 before reading the
+            // body) and close the socket while this write is still in flight.
+            runCatching {
+                if (body != null) output.write(body.toByteArray(Charsets.UTF_8))
+                output.flush()
+            }
 
             val buffer = ByteArrayOutputStream()
             val input = socket.getInputStream()

@@ -1,8 +1,10 @@
 # Real-device test plan
 
-Nothing in this repository has been run on a phone. This is the script that
-turns the build from "compiles" into "works", in an order where a failure at any
-step is unambiguous.
+The first run of this plan happened on **2026-12-09** on a Samsung SM-A528B
+(Android 14, two SIMs). It covered steps 1, 2, 4, 6–7, 9, 11, 12, 16, 20, 22
+and 23. Everything else is still open; the sign-off table at the end says which
+area each remaining step belongs to. A step is never marked passed until it was
+actually executed on a phone.
 
 ## 0. Prerequisites
 
@@ -127,14 +129,14 @@ that the API is broken.
 
 | Area | Steps | Result | Device / Android | Notes |
 | --- | --- | --- | --- | --- |
-| Install & roles | 1–5 | | | |
-| Gateway & auth | 6–10 | | | |
-| Send SMS | 11–16 | | | |
-| Receive SMS & webhooks | 17–19 | | | |
-| Calls | 20–23 | | | |
-| Background | 24–26 | | | |
-| Data safety | 27–29 | | | |
-| Migration | 30 | | | |
+| Install & roles | 1–5 | **partial** | SM-A528B / 14 | install, launch and both roles checked with `adb`; the role dialogs and password flow were not walked through by hand |
+| Gateway & auth | 6–10 | **partial** | SM-A528B / 14 | health 200, anonymous status 401, panel rendered, scope refusal 403; login + CSRF + full key matrix not run |
+| Send SMS | 11–16 | **partial pass** | SM-A528B / 14 | three real messages `QUEUED → SENT → DELIVERED`, cancel worked; airplane mode, multipart and opt-out not run |
+| Receive SMS & webhooks | 17–19 | **blocked** | — | the app does not hold the SMS role |
+| Calls | 20–23 | **pass (except 21)** | SM-A528B / 14 | dial, `/calls/active`, hold, resume, DTMF, hangup and emergency refusal observed; incoming call not run |
+| Background | 24–26 | **not run** | — | |
+| Data safety | 27–29 | **not run** | — | |
+| Migration | 30 | **not run** | — | |
 
 A build may be called **device-tested** only when every row is `pass`, or a
 failure is understood and documented in `DEVICE_COMPATIBILITY.md`.

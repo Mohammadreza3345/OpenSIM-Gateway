@@ -77,7 +77,10 @@ interface MessageDao {
     @Update
     suspend fun update(message: MessageEntity)
 
-    @Query("UPDATE messages SET status = :status, sentAt = :sentAt, deliveredAt = :deliveredAt, errorCode = :errorCode, errorMessage = :errorMessage WHERE id = :id")
+    // sentAt/deliveredAt use COALESCE so a later transition (SENT -> DELIVERED)
+    // never erases a timestamp that was already recorded. errorCode/errorMessage
+    // stay assignable because a retry or a new state must clear an old error.
+    @Query("UPDATE messages SET status = :status, sentAt = COALESCE(:sentAt, sentAt), deliveredAt = COALESCE(:deliveredAt, deliveredAt), errorCode = :errorCode, errorMessage = :errorMessage WHERE id = :id")
     suspend fun updateStatus(
         id: String,
         status: String,

@@ -69,6 +69,16 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="tel" />
             </intent-filter>
+            <!--
+                RoleManager qualifies a dialer by resolving a bare ACTION_DIAL
+                intent with no data URI. A filter that requires a tel: scheme
+                never matches that probe, so the DIALER role cannot be granted.
+                This second filter answers the bare intent (empty dialer screen).
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.DIAL" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

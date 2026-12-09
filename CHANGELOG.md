@@ -5,7 +5,28 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Nothing yet.
+First physical-device run (Samsung SM-A528B, Android 14) on 2026-12-09.
+Outgoing calls with hold/resume/DTMF/hangup, SMS send with delivery and cancel,
+the emergency refusal and the web panel were observed working. The defects it
+found are fixed below.
+
+### Fixed
+
+- The `DIALER` role could never be granted: RoleManager resolves a bare
+  `ACTION_DIAL` intent and the manifest only answered `tel:` URIs, so the app
+  was rejected as "not qualified". A second, data-less intent filter was added.
+- `POST /calls/dial` returned an app-generated id, not the id the `InCallService`
+  gave the call, so `hold`, `resume`, `dtmf` and `hangup` always answered
+  `404 not_found`. The endpoint now waits for the registry entry and returns it.
+- A call placed as the default dialer without a phone account stalled in
+  `SELECTING_ACCOUNT` and never reached the callee. The phone account is now
+  resolved up front (requested SIM, else the default outgoing account).
+- `SENT → DELIVERED` erased `sent_at`, because `MessageDao.updateStatus` wrote
+  every column including the null timestamp. Both timestamps now use `COALESCE`.
+
+### Added
+
+- The web panel offers the `calls:control` scope when an API key is created.
 
 ## [1.1.0] — 2026-12-05
 

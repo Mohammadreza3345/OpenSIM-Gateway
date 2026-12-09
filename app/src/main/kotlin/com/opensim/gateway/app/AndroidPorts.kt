@@ -45,6 +45,7 @@ import com.opensim.gateway.telephony.SimManager
 import com.opensim.gateway.telephony.SmsReader
 import com.opensim.gateway.telephony.SmsSender
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -194,13 +195,25 @@ class AndroidCalls(
                 context,
                 Manifest.permission.READ_PHONE_STATE,
             ) == PackageManager.PERMISSION_GRANTED
-            val handle = subscriptionId?.takeIf { canReadAccounts }?.let { id ->
-                runCatching {
-                    telecom?.callCapablePhoneAccounts?.firstOrNull { account ->
-                        account.id.contains(id.toString())
-                    }
-                }.getOrNull()
+            val accounts = if (canReadAccounts) {
+                runCatching { telecom?.callCapablePhoneAccounts.orEmpty() }.getOrDefault(emptyList())
+            } else {
+                emptyList()
             }
+            val requested = subscriptionId?.let { id ->
+                accounts.firstOrNull { account -> account.id.contains(id.toString()) }
+            }
+            // As the default dialer, Telecom shows a SIM chooser when no phone
+            // account is passed, and the call stalls in STATE_SELECT_PHONE_ACCOUNT.
+            // Resolve one up front: the requested SIM, else the default outgoing
+            // account, else the first call-capable account.
+            val fallback = if (roles.isDefaultDialer()) {
+                runCatching { telecom?.getDefaultOutgoingPhoneAccount("tel") }.getOrNull()
+                    ?: accounts.firstOrNull()
+            } else {
+                null
+            }
+            val handle = requested ?: fallback
             val uri = Uri.fromParts("tel", address, null)
             try {
                 if (roles.isDefaultDialer() && telecom != null) {
@@ -216,7 +229,22 @@ class AndroidCalls(
                     }
                     context.startActivity(intent)
                 }
-                ApiResult.Success(CallHandle(Ids.newId("call")))
+                // Telecom hands the call to the InCallService asynchronously and
+                // assigns its own id. Return that id so answer/hold/hangup target
+                // the real call instead of an id no registry knows about.
+                val placedId = if (roles.isDefaultDialer()) {
+                    var found: String? = null
+                    repeat(15) {
+                        found = com.opensim.gateway.app.telephony.CallRegistry.snapshot()
+                            .firstOrNull { it.address == address && it.direction == "OUTGOING" }
+                            ?.callId
+                        if (found == null) delay(100)
+                    }
+                    found
+                } else {
+                    null
+                }
+                ApiResult.Success(CallHandle(placedId ?: Ids.newId("call")))
             } catch (e: SecurityException) {
                 ApiResult.Failure(
                     ApiError(code = "permission_denied", message = "Calling is not permitted.", httpStatus = 403),

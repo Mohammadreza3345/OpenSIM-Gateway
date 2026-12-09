@@ -45,9 +45,9 @@ code exists **and** was compiled; device verification is tracked separately in
 ## Milestone 4 — Phone
 
 - [x] Dialer screen (place cellular call)
-- [ ] Default dialer role qualification (device verification)
-- [x] `InCallService` implementation (code; device-unverified)
-- [x] Answer/reject/hold/resume/DTMF (code; `501` when the role is not held)
+- [x] Default dialer role qualification (device verified 2026-12-09, SM-A528B)
+- [x] `InCallService` implementation (device verified: binds while the role is held)
+- [x] Answer/reject/hold/resume/DTMF (device verified for hold/resume/DTMF/hangup on outgoing calls; answer/reject of an incoming call still untested)
 - [x] Incoming call UI (full-screen intent; device-unverified)
 - [ ] Call log import from the provider
 

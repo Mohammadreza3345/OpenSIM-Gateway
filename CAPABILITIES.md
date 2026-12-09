@@ -4,20 +4,24 @@ Status vocabulary: **implemented** (code exists), **build-verified** (compiles),
 **unit-tested**, **device-tested** (run on a physical phone), **experimental**,
 **unsupported** (Android does not allow it), **not implemented**.
 
-Nothing below is marked device-tested: no physical device was available while
-this build was produced. "unit-tested" means covered by the JVM suite
-(`TEST_REPORT.md`); see `FEATURE_MATRIX.md` for the per-feature classification.
+The first physical-device run happened on **2026-12-09** (Samsung SM-A528B,
+Android 14). It covered install, roles, the gateway over loopback, sending and
+cancelling SMS, and outgoing call control. Rows below say "device-tested" only
+where that run observed the behaviour; the exact list is in `BUILD_STATUS.md`.
+"unit-tested" means covered by the JVM suite (`TEST_REPORT.md`). See
+`FEATURE_MATRIX.md` for the per-feature classification.
 
 ## Messaging
 
 | Capability | Status | Notes |
 | --- | --- | --- |
-| Send SMS via SmsManager | implemented, build-verified | respects per-SIM subscription ids |
+| Send SMS via SmsManager | implemented, device-tested | per-SIM subscription ids; real delivery observed on a phone |
 | Multipart / Unicode SMS | implemented, build-verified | segmentation via `SmsManager.divideMessage` |
-| Sent / delivered callbacks | implemented, build-verified | distinct states, no fake delivery |
+| Sent / delivered callbacks | implemented, device-tested | distinct states, `sent_at` and `delivered_at` both kept after a delivery update |
 | Receive SMS as default SMS app | implemented, build-verified, not device-tested | needs the platform SMS role |
 | Receive SMS without the role | unsupported | Android never delivers `SMS_DELIVER` |
 | Conversation store | implemented, build-verified | gateway store + provider reads |
+| Cancel a queued message | implemented, device-tested | queued SMS went `CANCELLED` and never arrived |
 | Scheduling | implemented, build-verified | released by the queue tick |
 | Idempotency keys | implemented, unit-tested | duplicate keys return the original job |
 | Hourly / daily limits | implemented | configurable in the DB/settings API |
@@ -30,11 +34,12 @@ this build was produced. "unit-tested" means covered by the JVM suite
 
 | Capability | Status | Notes |
 | --- | --- | --- |
-| Place a cellular call | implemented, build-verified | `TelecomManager.placeCall` as default dialer, else `ACTION_CALL` + CALL_PHONE |
-| Per-SIM call placement | partial | needs a matching PhoneAccount plus READ_PHONE_STATE; falls back to the default SIM |
-| Answer / reject / hang up / hold / resume / DTMF | implemented, build-verified, not device-tested | real `InCallService` + `CallRegistry`; `501 capability_unsupported` when the dialer role is not held |
+| Place a cellular call | implemented, device-tested | `TelecomManager.placeCall` as default dialer, else `ACTION_CALL` + CALL_PHONE |
+| Per-SIM call placement | implemented, device-tested on one SIM | needs a matching PhoneAccount plus READ_PHONE_STATE; the account is now resolved up front so the call does not stall in `SELECTING_ACCOUNT` |
+| Answer / reject / hang up / hold / resume / DTMF | implemented, hold/resume/DTMF/hangup device-tested on outgoing calls | real `InCallService` + `CallRegistry`; `501 capability_unsupported` when the dialer role is not held. Answer and reject on incoming calls are not yet exercised |
+| Default dialer role | implemented, device-tested | needs a data-less `ACTION_DIAL` intent filter or RoleManager refuses to qualify the app |
 | Incoming-call UI | implemented, build-verified, not device-tested | `InCallActivity` + full-screen-intent notification |
-| Call history from gateway | implemented, build-verified | recorded by the call flow; `/calls/history`, `/calls/missed`, notes |
+| Call history from gateway | implemented, device-tested | recorded by the call flow; `/calls/history`, `/calls/missed`, notes; ends up `ENDED` with `ended_at` and duration |
 | Emergency call handling | deliberately untouched | remote clients can never dial emergency numbers |
 | Call recording (two-sided cellular) | unsupported | public Android APIs do not provide it |
 
@@ -51,7 +56,7 @@ this build was produced. "unit-tested" means covered by the JVM suite
 | Message templates | implemented, unit-tested | schema v2 + `MIGRATION_1_2`, `{{placeholders}}` |
 | Automation engine | implemented, build-verified | reply / forward / publish_event, rate limited, run log |
 | Device diagnostics | implemented, build-verified | `/device/diagnostics` + screen |
-| Web panel in APK | implemented, build-verified | no CDN, no external hosting |
+| Web panel in APK | implemented, device-tested | served from the phone over loopback, no CDN |
 | API keys with scopes | implemented, unit-tested | digest-only storage, revocation |
 | CSRF / session auth | implemented | SameSite=Strict + `X-OSG-CSRF` |
 | Background service | implemented, build-verified, not device-tested | `dataSync` type, START_STICKY |

@@ -5,8 +5,9 @@ JDK 17 (Homebrew `openjdk@17`),
 Gradle 8.11.1 (local install — the wrapper could not download its distribution
 in this environment), Android Gradle Plugin 8.7.3, Kotlin 2.0.21.
 
-Every number below comes from a command that was actually executed. Nothing here
-was run on a phone: **the APK has never been installed** (see the last section).
+Every number below comes from a command that was actually executed. Sections 1–5
+are JVM runs. Section 6 is the first **physical-device** run (2026-12-09), and it
+covers only part of the device plan.
 
 ---
 
@@ -131,11 +132,13 @@ signing key exists in this workspace — see `RELEASE_CHECKLIST.md`.
 
 ## 4. Not tested (be clear about this)
 
-- **No physical device, no emulator.** Nothing below was executed:
-  installing the APK, granting `ROLE_SMS`/`ROLE_DIALER`, sending or receiving a
-  real SMS, a real cellular call, `InCallService` control, the incoming-call
-  notification, the foreground service surviving Doze/OEM killers, the web panel
-  loading in a phone browser, Keystore-backed secret storage on real hardware.
+- **No emulator, and only one phone.** As of 2026-12-09 the APK has been installed
+  on a Samsung SM-A528B and the following were observed: role grant, sending and
+  cancelling SMS, an outgoing call with hold/resume/DTMF/hangup, and the web
+  panel over loopback (section 6). Receiving an SMS, an incoming call, the
+  incoming-call notification, the foreground service surviving Doze/OEM killers,
+  LAN/TLS on the phone, schema migration and Keystore behaviour under restart
+  were **not** executed.
 - **No instrumented (`androidTest`) run.** `app/src/androidTest/.../MigrationTest.kt`
   now exists and compiles, but no emulator or device was attached, so it was not
   executed. The DAOs are still exercised through in-memory implementations of the
@@ -188,3 +191,45 @@ signing key exists in this workspace — see `RELEASE_CHECKLIST.md`.
   10/10 checks each, but **not** against a running gateway. PHP is not installed;
   the n8n node was not executed because Node is broken on this machine.
 - A signed release APK: no owner-approved signing material exists.
+
+## 6. First physical-device run — 2026-12-09
+
+**Device:** Samsung SM-A528B (Galaxy A52s 5G), Android 14 (API 34), serial
+`RZCRA06GRSD`, two SIMs (IR-MCI slot 0, Irancell slot 1). Debug APK,
+`adb install -r`, `adb forward tcp:8443 tcp:8443`, requests sent with `curl`
+from the host.
+
+### Observed working
+
+- Install over the previous build; app relaunch; empty crash buffer.
+- `DIALER` role granted (`cmd role get-role-holders` and
+  `dumpsys telecom` → `mDefaultDialerCache` User 0).
+- `/health` 200, anonymous `/device/status` 401, panel `/` 200 `text/html`,
+  `/device/capabilities` with `default_dialer=true` and `sim_count=2`.
+- Three real SMS: `QUEUED → SENT → DELIVERED`, with `sent_at` and
+  `delivered_at` both present after delivery.
+- Queued SMS cancelled → `CANCELLED`, never arrived.
+- Request without `sms:manage` → 403 `insufficient_scope`.
+- `POST /calls/dial {"to":"112"}` → 403 `emergency_call_blocked`.
+- Outgoing call: 202, radio `mCallState=2`, `/calls/active` listed the same
+  `call_id`; `hold` 200 `on_hold:true`, `resume` 200 and state `ACTIVE`,
+  `dtmf` 200, `hangup` 200 → `ENDED`, `/calls/active` empty, `mCallState=0`.
+- History row: `ENDED`, `ended_at` set, `duration_seconds=24`, `ANSWERED`.
+- `assembleDebug`, `lintDebug` and `testDebugUnitTest` after the fixes: BUILD
+  SUCCESSFUL.
+
+### Defects this run found
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `cmd role add-role-holder` refused: "not qualified" | manifest had only a `tel:` `ACTION_DIAL` filter; RoleManager probes the bare intent | data-less `ACTION_DIAL` intent filter in `AndroidManifest.xml` |
+| every `hold`/`resume`/`hangup` → 404 | `/calls/dial` returned an id the registry never saw | return the registry id, waiting up to 1.5 s for it |
+| call stuck in `SELECTING_ACCOUNT`, callee never rang | no `PhoneAccountHandle` passed as default dialer | resolve the requested or default outgoing account first |
+| `sent_at` null after `DELIVERED` | `updateStatus` wrote `sentAt = null` | `COALESCE(:sentAt, sentAt)` / same for `deliveredAt` |
+
+### Not run on the device
+
+Steps 3 (interactive role dialogs), 8 (login + CSRF), 10 (scope matrix),
+13–15 (airplane mode, multipart, opt-out), 17–19 (receive SMS, webhooks,
+automation), 21 (incoming call), 24–30 (background survival, reboot, backup,
+migration). `REAL_DEVICE_TEST_PLAN.md` keeps the open items.

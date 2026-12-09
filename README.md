@@ -7,8 +7,11 @@ self-hosted SMS gateway with a REST API, WebSocket events, signed webhooks and a
 embedded web panel. It needs no account, no subscription, no cloud, no Firebase
 and no root for its core features.
 
-> **Honest status:** this repository is an early, buildable implementation that
-> has **not yet run on a physical phone**. Read [`BUILD_STATUS.md`](BUILD_STATUS.md),
+> **Honest status:** this project is an experimental alpha with a **successful initial
+> physical-device test** on 2026-12-09 (Samsung Galaxy A52s 5G, Android 14).
+> The test covered installation, loopback API and web panel, real SMS delivery,
+> queued SMS cancellation and outgoing call control. Full hardware qualification
+> and independent security review are still pending. Read [`BUILD_STATUS.md`](BUILD_STATUS.md),
 > [`CAPABILITIES.md`](CAPABILITIES.md) and [`TEST_REPORT.md`](TEST_REPORT.md)
 > before relying on it, and [`FEATURE_MATRIX.md`](FEATURE_MATRIX.md) for the
 > per-feature classification. Features that Android does not actually allow are
@@ -26,8 +29,9 @@ and no root for its core features.
 **[Download OpenSIM Gateway v0.1.0-alpha →](https://github.com/Mohammadreza3345/OpenSIM-Gateway/releases/tag/v0.1.0-alpha)**
 
 This is the first **experimental alpha pre-release**. It is signed with the Android
-**debug** key, it is `debuggable`, and it has never run on physical telephony
-hardware. **Do not use it as your primary messaging or calling application.**
+**debug** key and is `debuggable`. The subsequent 2026-12-09 device run
+used a development debug build with fixes; the published APK is not confirmed
+to contain those fixes. **Do not use it as your primary messaging or calling application.**
 
 | File | Status |
 | --- | --- |
@@ -66,7 +70,7 @@ The APK must report:
 
 ### Known limitations
 
-- No physical-device validation: SMS, calls, TLS and Keystore behaviour are unverified on hardware.
+- Initial physical-device validation succeeded on one phone. Incoming calls, SMS reception, LAN/TLS, Keystore behaviour, background survival, backup and migration still need hardware testing.
 - MMS, SIP/VoIP media, cellular call recording and GSM→SIP bridging are unsupported and reported as such.
 - The debug APK exposes its data to anyone with `run-as` access to the unlocked device.
 - The database is not encrypted at rest (encrypted backups are).
@@ -92,11 +96,27 @@ The APK must report:
 | Dual-SIM selection per request/send | Implemented |
 | English + Persian UI | Implemented |
 | Default-SMS-app message receiver | Implemented (needs the role) |
-| Default dialer / InCallService controls | Implemented (needs the dialer role) — code-complete, device-unverified |
+| Default dialer / InCallService controls | Outgoing dial, hold, resume, DTMF and hangup tested on hardware; incoming answer/reject pending |
 | MMS send/receive | **Not implemented** — reports unsupported |
 | Cellular call recording | **Not possible via public APIs** — reports unsupported |
 | SIP / VoIP client | **Not bundled** — reports unsupported |
 | GSM→SIP bridge | **Experimental, not implemented** |
+
+## Initial physical-device validation
+
+On 2026-12-09, a development debug build was tested on a Samsung Galaxy A52s 5G
+(SM-A528B, Android 14, two SIMs). The documented results include:
+
+- Installation and relaunch without a recorded crash.
+- Loopback REST API and bundled web panel responding successfully; unauthenticated and insufficient-scope requests rejected.
+- Three real SMS messages sent and delivered, plus successful cancellation of a queued SMS.
+- Real outgoing call placement, hold, resume, DTMF, hangup and call-history updates.
+- Remote emergency-number dialing correctly refused in the tested case.
+- Build, lint and unit-test checks passed after fixes.
+
+See [BUILD_STATUS.md](BUILD_STATUS.md), [TEST_REPORT.md](TEST_REPORT.md#6-first-physical-device-run--2026-12-09)
+and [REAL_DEVICE_TEST_PLAN.md](REAL_DEVICE_TEST_PLAN.md) for scope and remaining checks.
+This is an initial validation milestone, not production certification or a complete security audit.
 
 ## Architecture at a glance
 
@@ -207,8 +227,8 @@ See [`SECURITY.md`](SECURITY.md) and [`PRIVACY.md`](PRIVACY.md).
   "Not supported on this device" instead of pretending.
 - In-call control (answer/reject/hold/resume/DTMF) requires being the default
   dialer with a registered `InCallService`. This build implements it and answers
-  `501 capability_unsupported` when the role is not held, but it has not been run
-  on a physical phone yet (see `REAL_DEVICE_TEST_PLAN.md`).
+  `501 capability_unsupported` when the role is not held, and outgoing call controls were tested on a physical phone. Incoming answer/reject
+  and locked-screen notification remain unverified (see `REAL_DEVICE_TEST_PLAN.md`).
 - MMS requires carrier APN cooperation and platform APIs that are not wired up.
 - RCS is not supported and is not advertised.
 - Google Play restricts SMS and call-log permissions; distributing the APK from

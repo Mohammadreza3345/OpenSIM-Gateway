@@ -1,7 +1,9 @@
 # OpenSIM Gateway v0.1.0-alpha — Experimental Release
 
-**This is a pre-release alpha for testing, not a production messaging app.** It has
-never been validated on physical telephony hardware. Do not use it as your primary
+**This is a pre-release alpha for testing, not a production messaging app.** At initial publication, it had
+not been validated on physical telephony hardware. A later development debug build
+passed initial hardware tests on 2026-12-09; see `TEST_REPORT.md`. The published
+APK is not confirmed to contain the fixes from that run. Do not use it as your primary
 SMS or calling application, and do not put real conversations or a primary SIM you
 depend on behind it.
 
@@ -108,10 +110,13 @@ send requires telephony.
 - LAN exposure is only as strong as the administrator password and API-key hygiene.
 - No audit of the app has been performed by an independent third party.
 
-## Not validated on a physical device
+## Hardware validation status
 
-Nothing here has run on real telephony hardware. The following are marked
-`DEVICE_TEST_REQUIRED` and are **not** claimed to work:
+The following items were unverified at initial publication. A subsequent development
+build successfully exercised real SMS sending/delivery, queued cancellation, outgoing
+call control and the loopback API/web panel on a Samsung Galaxy A52s 5G (Android 14).
+See `TEST_REPORT.md` for the exact scope and remaining tests. The list below is retained
+as historical release context, not a claim that no hardware testing has occurred:
 
 - Executing the Room migration test (it is compiled but never run — no emulator here).
 - TLS/Conscrypt behaviour on Android.

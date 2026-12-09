@@ -24,7 +24,7 @@ not run. Details and failure analysis: [`TEST_REPORT.md`](TEST_REPORT.md).
 | Instrumentation test compile | `gradle :app:compileDebugAndroidTestKotlin` | **PASS** (compiled, **not executed**) |
 
 The release build confirms R8 and resource shrinking still work: 57.0 MiB
-unminified → 2.70 MiB minified. R8 is not runtime-verified (no device).
+unminified → 2.70 MiB minified. R8 is not runtime-verified (the physical-device run used a debug build).
 
 ## First physical-device run — 2026-12-09
 
